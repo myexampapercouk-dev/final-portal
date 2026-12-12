@@ -1,5 +1,6 @@
 const nodemailer = require('nodemailer');
 require('dotenv').config();
+const { layout, p, pill, detailsCard, codeBox, button, note, escapeHtml } = require('./emailTemplate');
 
 const smtpConfigured = Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 
@@ -30,7 +31,12 @@ async function sendOtpEmail(toEmail, otpCode) {
             to: toEmail,
             subject: 'Your Edu Portal verification code',
             text: `Your verification code is ${otpCode}. It expires in 10 minutes.`,
-            html: `<p>Your verification code is <b style="font-size:20px;letter-spacing:2px">${otpCode}</b>.</p><p>It expires in 10 minutes.</p>`
+            html: layout({
+                preheader: `Your verification code is ${otpCode}`,
+                icon: '&#128274;', pillHtml: pill('Verification', '#E8F0FE', '#1A4FA3'),
+                title: 'Your verification code',
+                bodyHtml: p('Enter this code to finish signing in:') + codeBox('Verification code', otpCode) + p('It expires in <b>10 minutes</b>.') + note('If you did not ask for this code, you can safely ignore this email.')
+            })
         });
         return { delivered: true };
     } catch (err) {
@@ -42,9 +48,6 @@ async function sendOtpEmail(toEmail, otpCode) {
         return { delivered: false };
     }
 }
-
-// Escape text before putting it in the HTML body (a password can contain < > &).
-const escapeHtml = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // Password reset link. Valid for 1 hour and usable once.
 async function sendPasswordResetEmail(toEmail, { name, link }) {
@@ -59,7 +62,12 @@ async function sendPasswordResetEmail(toEmail, { name, link }) {
             to: toEmail,
             subject: 'Reset your MyExamPapers password',
             text: `Hi ${name},\n\nWe received a request to reset your password. Use this link within 1 hour:\n${link}\n\nIf you did not ask for this, you can ignore this email - your password will not change.`,
-            html: `<p>Hi ${name},</p><p>We received a request to reset your password. The link below works once and expires in 1 hour.</p><p><a href="${link}" style="display:inline-block;background:#C9A227;color:#16243D;padding:12px 22px;border-radius:8px;font-weight:700;text-decoration:none">Choose a new password</a></p><p style="color:#66707F;font-size:13px">If you did not ask for this, you can ignore this email - your password will not change.</p>`
+            html: layout({
+                preheader: 'Choose a new password - the link works once and expires in 1 hour',
+                icon: '&#128273;', pillHtml: pill('Password reset', '#FDECEA', '#B4433A'),
+                title: 'Reset your password',
+                bodyHtml: p(`Hi ${escapeHtml(name)},`) + p('We received a request to reset your password. The button below works <b>once</b> and expires in <b>1 hour</b>.') + button('Choose a new password', link) + note('If you did not ask for this, you can ignore this email - your password will not change.')
+            })
         });
         return { delivered: true };
     } catch (err) {
@@ -85,7 +93,12 @@ async function sendParentCreatedEmail(toEmail, { parentName, childName, category
             to: toEmail,
             subject: `Your parent account is ready - ${childName} has been added`,
             text: `Hi ${parentName},\n\nA parent account has been created for you and ${childName} (${category}) has been added to it.\n\nSign in with:\nEmail: ${toEmail}\nTemporary password: ${password}\n\nSign in here: ${link}`,
-            html: `<p>Hi ${escapeHtml(parentName)},</p><p>A parent account has been created for you, and <b>${escapeHtml(childName)}</b> (${escapeHtml(category)}) has been added to it.</p><p>Sign in with:</p><p style="margin:0">Email: <b>${escapeHtml(toEmail)}</b></p><p style="margin:4px 0 16px">Temporary password: <b style="font-family:monospace;background:#f3efe4;padding:2px 8px;border-radius:6px">${escapeHtml(password)}</b></p><p><a href="${link}" style="display:inline-block;background:#C9A227;color:#16243D;padding:12px 22px;border-radius:8px;font-weight:700;text-decoration:none">Sign in to the portal</a></p>`
+            html: layout({
+                preheader: `${childName} has been added to your new parent account`,
+                icon: '&#127881;', pillHtml: pill('Account ready', '#E6F4EA', '#1E7B3A'),
+                title: 'Your parent account is ready',
+                bodyHtml: p(`Hi ${escapeHtml(parentName)},`) + p(`A parent account has been created for you, and <b>${escapeHtml(childName)}</b> (${escapeHtml(category)}) has been added to it. Sign in with these details:`) + detailsCard([['Email', escapeHtml(toEmail)], ['Temporary password', `<span style="font-family:Consolas,'Courier New',monospace;background:#fff;border:1px dashed #C9A227;padding:3px 10px;border-radius:6px">${escapeHtml(password)}</span>`]]) + button('Sign in to the portal', link) + note('For your security, please change your password after you first sign in.')
+            })
         });
         return { delivered: true };
     } catch (err) {
@@ -110,7 +123,12 @@ async function sendChildLinkedEmail(toEmail, { parentName, childName, category }
             to: toEmail,
             subject: `${childName} has been added to your account`,
             text: `Hi ${parentName},\n\n${childName} (${category}) has been added to your parent account. You can now see their classes, feedback and homework in the portal.\n\nOpen the portal: ${link}`,
-            html: `<p>Hi ${parentName},</p><p><b>${childName}</b> (${category}) has been added to your parent account.</p><p>You can now see their classes, feedback and homework in the portal.</p><p><a href="${link}" style="display:inline-block;background:#C9A227;color:#16243D;padding:12px 22px;border-radius:8px;font-weight:700;text-decoration:none">Open the portal</a></p>`
+            html: layout({
+                preheader: `${childName} (${category}) is now on your parent account`,
+                icon: '&#128105;&#8205;&#128103;', pillHtml: pill('Child added', '#E6F4EA', '#1E7B3A'),
+                title: `${childName} has been added`,
+                bodyHtml: p(`Hi ${escapeHtml(parentName)},`) + p(`<b>${escapeHtml(childName)}</b> (${escapeHtml(category)}) has been added to your parent account. You can now see their classes, feedback and homework in the portal.`) + button('Open the portal', link)
+            })
         });
         return { delivered: true };
     } catch (err) {
@@ -136,7 +154,12 @@ async function sendClassCompletedEmail(toEmail, { parentName, childName, classNa
             to: toEmail,
             subject: `${className} completed for ${childName}`,
             text: `Hi ${parentName},\n\n${className} has been completed for ${childName}. The teacher's feedback is being reviewed and you will get another email as soon as it is available.\n\nPortal: ${link}`,
-            html: `<p>Hi ${parentName},</p><p><b>${className}</b> has been completed for <b>${childName}</b>.</p><p>The teacher's feedback is being reviewed. You will receive another email as soon as it is available.</p><p><a href="${link}" style="display:inline-block;background:#16243D;color:#ffffff;padding:12px 22px;border-radius:8px;font-weight:700;text-decoration:none">Open the portal</a></p>`
+            html: layout({
+                preheader: `${className} is done - feedback is being reviewed`,
+                icon: '&#9989;', pillHtml: pill('Class completed', '#E6F4EA', '#1E7B3A'),
+                title: 'Class completed',
+                bodyHtml: p(`Hi ${escapeHtml(parentName)},`) + p(`<b>${escapeHtml(className)}</b> has been completed for <b>${escapeHtml(childName)}</b>.`) + detailsCard([['Student', escapeHtml(childName)], ['Class', escapeHtml(className)], ['Feedback', 'Being reviewed']]) + p("You will receive another email as soon as the teacher's feedback is available.") + button('Open the portal', link, { bg: '#16243D', color: '#ffffff' })
+            })
         });
         return { delivered: true };
     } catch (err) {
@@ -162,7 +185,12 @@ async function sendFeedbackReadyEmail(toEmail, { parentName, childName, classNam
             to: toEmail,
             subject: `Feedback for ${childName} from ${className} is now available`,
             text: `Hi ${parentName},\n\nThe teacher's feedback for ${childName} from ${className} is now available.\n\nView it in the portal: ${link}`,
-            html: `<p>Hi ${parentName},</p><p>The teacher's feedback for <b>${childName}</b> from <b>${className}</b> is now available.</p><p><a href="${link}" style="display:inline-block;background:#C9A227;color:#16243D;padding:12px 22px;border-radius:8px;font-weight:700;text-decoration:none">View in portal</a></p>`
+            html: layout({
+                preheader: `${childName}'s feedback from ${className} is ready to read`,
+                icon: '&#128221;', pillHtml: pill('Feedback ready', '#FFF3CD', '#8A6A00'),
+                title: 'Feedback is now available',
+                bodyHtml: p(`Hi ${escapeHtml(parentName)},`) + p(`The teacher's feedback for <b>${escapeHtml(childName)}</b> from <b>${escapeHtml(className)}</b> is now available.`) + detailsCard([['Student', escapeHtml(childName)], ['Class', escapeHtml(className)]]) + button('View feedback', link)
+            })
         });
         return { delivered: true };
     } catch (err) {
@@ -194,7 +222,13 @@ async function sendFeedbackApprovalEmail(toEmail, { adminName, className, teache
             to: toEmail,
             subject,
             text: `Hi ${adminName || 'Admin'},\n\n${lead}\n\nReview and approve it: ${link}`,
-            html: `<p>Hi ${escapeHtml(adminName || 'Admin')},</p><p>${escapeHtml(lead)}</p><p><a href="${link}" style="display:inline-block;background:#C9A227;color:#16243D;padding:12px 22px;border-radius:8px;font-weight:700;text-decoration:none">Review feedback</a></p>`
+            html: layout({
+                preheader: lead,
+                icon: reminder ? '&#9200;' : '&#128203;',
+                pillHtml: reminder ? pill(`Reminder ${reminder}`, '#FDECEA', '#B4433A') : pill('Needs approval', '#FFF3CD', '#8A6A00'),
+                title: reminder ? 'Feedback still waiting' : 'Feedback waiting for approval',
+                bodyHtml: p(`Hi ${escapeHtml(adminName || 'Admin')},`) + p(escapeHtml(lead)) + detailsCard([['Class', escapeHtml(className)], ['Teacher', escapeHtml(teacherName || 'Not named')]]) + button('Review feedback', link)
+            })
         });
         return { delivered: true };
     } catch (err) {
