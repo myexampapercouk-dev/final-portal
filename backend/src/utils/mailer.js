@@ -125,7 +125,7 @@ async function sendChildLinkedEmail(toEmail, { parentName, childName, category }
             text: `Hi ${parentName},\n\n${childName} (${category}) has been added to your parent account. You can now see their classes, feedback and homework in the portal.\n\nOpen the portal: ${link}`,
             html: layout({
                 preheader: `${childName} (${category}) is now on your parent account`,
-                icon: '&#128105;&#8205;&#128103;', pillHtml: pill('Child added', '#E6F4EA', '#1E7B3A'),
+                icon: '&#127891;', pillHtml: pill('Child added', '#E6F4EA', '#1E7B3A'),
                 title: `${childName} has been added`,
                 bodyHtml: p(`Hi ${escapeHtml(parentName)},`) + p(`<b>${escapeHtml(childName)}</b> (${escapeHtml(category)}) has been added to your parent account. You can now see their classes, feedback and homework in the portal.`) + button('Open the portal', link)
             })
