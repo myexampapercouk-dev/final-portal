@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import api, { FILE_BASE_URL } from '../../api/axios';
+import api from '../../api/axios';
+import openFile from '../../utils/openFile';
 import TeacherShell from './TeacherShell';
 import { T, btn } from './theme';
 import DictateButton from '../../components/DictateButton';
@@ -42,8 +43,11 @@ export default function ClassDetail() {
   const [reviewing, setReviewing] = useState(false);
   const [submitMsg, setSubmitMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [homework, setHomework] = useState([]);
+  const [showOthers, setShowOthers] = useState(false);
 
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
+  useEffect(() => { api.get(`/homework/class/${id}`).then(({ data }) => setHomework(data)).catch(() => setHomework([])); }, [id]);
 
   async function load() {
     const [classesRes, regsRes, fbRes] = await Promise.all([
@@ -92,9 +96,10 @@ export default function ClassDetail() {
       await api.post('/children/teacher', newChild);
       const eligible = (cls.categories || []).includes(newChild.category);
       setChildMsg(eligible
-        ? 'Student added - admin has been notified to link a parent.'
+        ? 'Student added under Other students - tick them if they are here. Admin is told once they have attended.'
         : 'Student added, but this class is not open to the ' + newChild.category + ' category so they will not appear in this register.');
       setNewChild({ name: '', category: '' });
+      setShowOthers(true);
       await load();
     } catch (err) {
       setChildMsg(err.response?.data?.error || 'Could not add student');
@@ -190,6 +195,28 @@ export default function ClassDetail() {
   const filteredRoster = registrations.filter((r) =>
     r.child_name.toLowerCase().includes(search.toLowerCase())
   );
+  // Children booked on this class are listed first; everyone else is kept under "Other students"
+  const bookedRoster = filteredRoster.filter((r) => r.registration_id);
+  const otherRoster = filteredRoster.filter((r) => !r.registration_id);
+  const othersOpen = showOthers || !!search.trim();
+  const rosterCard = (r) => {
+    const present = !!attendanceDraft[r.child_id];
+    return (
+      <div
+        key={r.child_id}
+        onClick={() => setAttendanceDraft((d) => ({ ...d, [r.child_id]: !d[r.child_id] }))}
+        style={{ ...styles.rosterCard, background: present ? T.greenWash : '#fff', borderColor: present ? T.green : T.line }}
+      >
+        <span style={{ ...styles.checkbox, background: present ? T.green : '#fff', borderColor: present ? T.green : T.line }}>
+          {present && '✓'}
+        </span>
+        <div>
+          <strong style={{ color: T.navy }}>{r.child_name}</strong>
+          <div style={{ fontSize: 12, color: T.meta }}>{r.category}</div>
+        </div>
+      </div>
+    );
+  };
   const presentCount = registrations.filter((r) => attendanceDraft[r.child_id]).length;
   const absentCount = registrations.length - presentCount;
 
@@ -259,30 +286,17 @@ export default function ClassDetail() {
               {childMsg && <div style={{ flexBasis: '100%', fontSize: 12.5, color: childMsg.startsWith('Student added') ? T.green : T.red }}>{childMsg}</div>}
             </form>
           )}
-          <div style={styles.rosterGrid}>
-            {filteredRoster.map((r) => {
-              const present = !!attendanceDraft[r.child_id];
-              return (
-                <div
-                  key={r.child_id}
-                  onClick={() => setAttendanceDraft((d) => ({ ...d, [r.child_id]: !d[r.child_id] }))}
-                  style={{
-                    ...styles.rosterCard,
-                    background: present ? T.greenWash : '#fff',
-                    borderColor: present ? T.green : T.line
-                  }}
-                >
-                  <span style={{ ...styles.checkbox, background: present ? T.green : '#fff', borderColor: present ? T.green : T.line }}>
-                    {present && '✓'}
-                  </span>
-                  <div>
-                    <strong style={{ color: T.navy }}>{r.child_name}</strong>
-                    <div style={{ fontSize: 12, color: T.meta }}>{r.category}</div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <div style={{ ...styles.label, marginBottom: 8 }}>Booked on this class ({bookedRoster.length})</div>
+          {bookedRoster.length === 0 && <p style={{ color: T.meta, fontSize: 13 }}>{search.trim() ? 'No booked child matches.' : 'No children have booked this class.'}</p>}
+          <div style={styles.rosterGrid}>{bookedRoster.map(rosterCard)}</div>
+          {otherRoster.length > 0 && (
+            <div style={{ marginTop: 18 }}>
+              <button type="button" style={btn('secondary')} onClick={() => setShowOthers((v) => !v)}>
+                {othersOpen ? 'Hide' : 'Show'} other students - not booked ({otherRoster.length})
+              </button>
+              {othersOpen && <div style={{ ...styles.rosterGrid, marginTop: 12 }}>{otherRoster.map(rosterCard)}</div>}
+            </div>
+          )}
           <div style={styles.footerBar}>
             <span style={{ fontSize: 13.5 }}>
               <strong style={{ color: T.green }}>{presentCount} present</strong> · {absentCount} absent
@@ -567,14 +581,28 @@ export default function ClassDetail() {
                     <strong style={{ color: T.navy, wordBreak: 'break-word' }}>{m.file_name}</strong>
                     <div style={{ fontSize: 12, color: T.meta }}>View only · no download</div>
                   </div>
-                  <a href={`${FILE_BASE_URL}${m.file_path}`} target="_blank" rel="noreferrer">
-                    <button style={{ ...btn('secondary'), borderColor: T.gold }}>View</button>
-                  </a>
+                  <button style={{ ...btn('secondary'), borderColor: T.gold }} onClick={() => openFile(`/classes/materials/${m.id}/file`)}>View</button>
                 </div>
               ))
             ) : (
               <p style={{ color: T.meta, padding: 18 }}>No material uploaded by admin yet.</p>
             )}
+          </div>
+
+          <h2 style={{ fontFamily: T.headlineFont, fontSize: 22, color: T.navy, marginTop: 26 }}>Homework for this class</h2>
+          <div style={{ ...styles.card, padding: 0, overflow: 'hidden' }}>
+            {homework.length === 0 && <p style={{ color: T.meta, padding: 18 }}>No homework set for this class.</p>}
+            {homework.map((h, i) => (
+              <div key={h.id} style={{ ...styles.materialRow, flexWrap: 'wrap', borderTop: i === 0 ? 'none' : `1px solid ${T.line}` }}>
+                <div style={styles.pdfIcon}>PDF</div>
+                <div style={{ flex: '1 1 160px', minWidth: 0 }}>
+                  <strong style={{ color: T.navy }}>{h.title}</strong>
+                  {h.total_questions && <div style={{ fontSize: 12, color: T.meta }}>{h.total_questions} questions</div>}
+                </div>
+                <button style={{ ...btn('secondary'), borderColor: T.gold }} onClick={() => openFile(`/homework/${h.id}/file/homework`)}>View homework</button>
+                {h.has_answer && <button style={btn('secondary')} onClick={() => openFile(`/homework/${h.id}/file/answer`)}>View answers</button>}
+              </div>
+            ))}
           </div>
         </div>
       )}

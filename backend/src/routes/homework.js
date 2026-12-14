@@ -78,6 +78,50 @@ router.delete('/:id', requireAuth, requireRole('admin'), async (req, res) => {
   res.json({ success: true });
 });
 
+// ADMIN / the class's TEACHER: the homework set for one class
+router.get('/class/:classId', requireAuth, requireRole('admin', 'teacher'), async (req, res) => {
+  await ensureHomeworkSchema();
+  if (req.user.role === 'teacher') {
+    const [own] = await pool.query('SELECT id FROM classes WHERE id = ? AND teacher_id = ?', [req.params.classId, req.user.id]);
+    if (!own.length) return res.status(403).json({ error: 'Not your class' });
+  }
+  const [rows] = await pool.query(
+    `SELECT id, title, total_questions, (answer_file_path IS NOT NULL) AS has_answer FROM homework WHERE class_id = ? ORDER BY id DESC`,
+    [req.params.classId]
+  );
+  res.json(rows.map((r) => ({ ...r, has_answer: !!r.has_answer })));
+});
+
+// ADMIN: replace the homework PDF and/or the answers PDF
+router.put('/:id/files', requireAuth, requireRole('admin'), (req, res) => {
+  uploadHomework(req, res, async (err) => {
+    if (err) return res.status(400).json({ error: err.message });
+    try {
+      await ensureHomeworkSchema();
+      const [rows] = await pool.query('SELECT * FROM homework WHERE id = ?', [req.params.id]);
+      if (!rows.length) return res.status(404).json({ error: 'Homework not found' });
+      const hw = req.files?.homework?.[0];
+      const ans = req.files?.answer?.[0];
+      if (!hw && !ans) return res.status(400).json({ error: 'Choose a PDF to upload' });
+      const drop = (f) => { if (f) fs.unlink(path.join(homeworkDir, path.basename(f)), () => {}); };
+      if (hw) {
+        // The question texts came from the old PDF, so they are cleared
+        await pool.query('UPDATE homework SET file_name = ?, file_path = ?, questions = NULL WHERE id = ?', [hw.originalname, hw.filename, req.params.id]);
+        await keepCopy(Number(req.params.id), 'homework', hw);
+        drop(rows[0].file_path);
+      }
+      if (ans) {
+        await pool.query('UPDATE homework SET answer_file_name = ?, answer_file_path = ? WHERE id = ?', [ans.originalname, ans.filename, req.params.id]);
+        await keepCopy(Number(req.params.id), 'answer', ans);
+        drop(rows[0].answer_file_path);
+      }
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: 'Could not replace the file', details: e.message });
+    }
+  });
+});
+
 // PARENT: homework for the classes a child is registered in, newest first
 router.get('/', requireAuth, requireRole('parent'), async (req, res) => {
   const { child_id } = req.query;
@@ -230,6 +274,10 @@ router.get('/:id/file/:kind', requireAuth, requireRole('parent', 'admin', 'teach
       [hw.class_id, req.user.id]
     );
     if (!allowed.length) return res.status(403).json({ error: 'Forbidden' });
+  }
+  if (req.user.role === 'teacher') {
+    const [own] = await pool.query('SELECT id FROM classes WHERE id = ? AND teacher_id = ?', [hw.class_id, req.user.id]);
+    if (!own.length) return res.status(403).json({ error: 'Not your class' });
   }
 
   const stored = req.params.kind === 'answer' ? hw.answer_file_path : req.params.kind === 'homework' ? hw.file_path : null;

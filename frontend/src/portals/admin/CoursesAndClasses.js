@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import api, { FILE_BASE_URL } from '../../api/axios';
+import api from '../../api/axios';
+import openFile from '../../utils/openFile';
 import AdminShell from './AdminShell';
 import AdminModal from './AdminModal';
 import { toUkInput, ukInputToServer } from '../../utils/ukTime';
@@ -100,8 +101,9 @@ export default function CoursesAndClasses() {
   function openEdit(cl) {
     setError('');
     setEditing({
-      id: cl.id, title: cl.title, teacher_id: String(cl.teacher_id), timing: toUkInput(cl.timing),
-      end_timing: toUkInput(cl.end_timing), venue: cl.venue || '', price: cl.price === null || cl.price === undefined ? '' : String(cl.price)
+      id: cl.id, title: cl.title, teacher_id: cl.teacher_name ? String(cl.teacher_id) : '', timing: toUkInput(cl.timing),
+      end_timing: toUkInput(cl.end_timing), venue: cl.venue || '', price: cl.price === null || cl.price === undefined ? '' : String(cl.price),
+      categories: cl.categories || []
     });
   }
 
@@ -119,6 +121,27 @@ export default function CoursesAndClasses() {
     } finally {
       setBusy(false);
     }
+  }
+
+  const toggleEditCategory = (cat) => setEditing((f) => ({ ...f, categories: f.categories.includes(cat) ? f.categories.filter((c) => c !== cat) : [...f.categories, cat] }));
+
+  // Material files are added and removed straight away, without pressing Save
+  async function addMaterials(classId, files) {
+    if (!files.length) return;
+    setError('');
+    const fd = new FormData();
+    files.forEach((file) => fd.append('materials', file));
+    try {
+      await api.post(`/classes/${classId}/materials`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      await loadAll();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Could not add the file');
+    }
+  }
+  async function removeMaterial(m) {
+    if (!window.confirm(`Remove ${m.file_name}?`)) return;
+    await api.delete(`/classes/materials/${m.id}`);
+    loadAll();
   }
 
   const toggleCategory = (cat) => setClassForm((f) => ({ ...f, categories: f.categories.includes(cat) ? f.categories.filter((c) => c !== cat) : [...f.categories, cat] }));
@@ -174,7 +197,7 @@ export default function CoursesAndClasses() {
                     {list.map((cl, i) => (
                       <tr key={cl.id} onClick={() => openEdit(cl)} title="Click to edit" style={{ background: i % 2 ? '#FBF9F3' : '#fff', borderBottom: `1px solid ${A.line}`, cursor: 'pointer' }}>
                         <td style={tdStyle}><strong style={{ color: A.navy }}>{cl.title}</strong></td>
-                        <td style={tdStyle}>{cl.teacher_name}</td>
+                        <td style={tdStyle}>{cl.teacher_name || <span style={badge(A.redWash, A.red)}>No teacher</span>}</td>
                         <td style={tdStyle}>
                           {new Date(cl.timing).toLocaleString()}
                           {cl.end_timing && <div style={{ fontSize: 12, color: A.meta }}>to {new Date(cl.end_timing).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>}
@@ -272,7 +295,8 @@ export default function CoursesAndClasses() {
               <label style={labelStyle}>Class title</label>
               <input required value={editing.title} onChange={(e) => setEditing((f) => ({ ...f, title: e.target.value }))} style={inputStyle} />
               <label style={labelStyle}>Assigned teacher</label>
-              <select required value={editing.teacher_id} onChange={(e) => setEditing((f) => ({ ...f, teacher_id: e.target.value }))} style={inputStyle}>
+              <select value={editing.teacher_id} onChange={(e) => setEditing((f) => ({ ...f, teacher_id: e.target.value }))} style={inputStyle}>
+                {!editing.teacher_id && <option value="">No teacher - choose one</option>}
                 {teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
               <label style={labelStyle}>Start time (UK)</label>
@@ -284,13 +308,25 @@ export default function CoursesAndClasses() {
               <label style={labelStyle}>Price (£)</label>
               <input type="number" min="0" step="0.01" value={editing.price} onChange={(e) => setEditing((f) => ({ ...f, price: e.target.value }))} style={inputStyle} />
 
-              {cl && cl.materials && cl.materials.length > 0 && (
-                <>
-                  <label style={labelStyle}>Materials</label>
-                  {cl.materials.map((m) => (
-                    <div key={m.id}><a href={`${FILE_BASE_URL}${m.file_path}`} target="_blank" rel="noreferrer" style={{ color: A.navy, fontSize: 13 }}>{m.file_name}</a></div>
-                  ))}
-                </>
+              <label style={labelStyle}>Category (multi-select)</label>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
+                {CATEGORIES.map((cat) => (
+                  <label key={cat} style={{ display: 'flex', alignItems: 'center', gap: 5, margin: 0, fontSize: 13, textTransform: 'none', letterSpacing: 0, fontWeight: 500, color: A.navy }}>
+                    <input type="checkbox" style={{ width: 'auto' }} checked={editing.categories.includes(cat)} onChange={() => toggleEditCategory(cat)} />
+                    {cat}
+                  </label>
+                ))}
+              </div>
+
+              <label style={labelStyle}>Material files - teachers only (up to 4)</label>
+              {(cl?.materials || []).map((m) => (
+                <div key={m.id} style={{ display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
+                  <button type="button" onClick={() => openFile(`/classes/materials/${m.id}/file`)} style={{ background: 'none', border: 'none', padding: 0, color: A.navy, fontSize: 13, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit' }}>{m.file_name}</button>
+                  <button type="button" style={{ ...btn('danger'), padding: '4px 10px', fontSize: 12 }} onClick={() => removeMaterial(m)}>Remove</button>
+                </div>
+              ))}
+              {(cl?.materials || []).length < 4 && (
+                <input type="file" multiple style={{ marginTop: 6, display: 'block' }} onChange={(e) => { addMaterials(editing.id, Array.from(e.target.files)); e.target.value = ''; }} />
               )}
               <p style={{ fontSize: 12, color: A.meta, marginTop: 10 }}>Homework for this class is managed on the <Link to="/admin/homework" style={{ color: A.navy }}>Homework</Link> page.</p>
 

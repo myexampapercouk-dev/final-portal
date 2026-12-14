@@ -22,7 +22,7 @@ router.get('/parents/:parentId/attended-classes', requireAuth, requireRole('admi
      JOIN children ch ON ch.id = cr.child_id
      JOIN classes c ON c.id = cr.class_id
      JOIN courses co ON co.id = c.course_id
-     WHERE ch.parent_id = ? AND cr.status = 'attended'
+     WHERE ch.parent_id = ? AND cr.status = 'attended' AND cr.present = 1
      ORDER BY ch.name, c.timing`,
     [req.params.parentId]
   );
@@ -51,6 +51,17 @@ router.post('/parents/:parentId/generate', requireAuth, requireRole('admin'), as
     const validAmount = (v) => v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0;
     const priced = items.map((i) => ({ ...i, amount: validAmount(i.amount) ? Number(i.amount) : priceOf(i.class_id) }));
     const total = priced.reduce((sum, i) => sum + i.amount, 0);
+
+    // Only classes the child actually attended can be billed
+    const [attended] = await pool.query(
+      `SELECT cr.child_id, cr.class_id FROM class_registrations cr JOIN children ch ON ch.id = cr.child_id
+       WHERE ch.parent_id = ? AND cr.status = 'attended' AND cr.present = 1`,
+      [req.params.parentId]
+    );
+    const wasThere = new Set(attended.map((a) => `${a.child_id}:${a.class_id}`));
+    if (priced.some((i) => !wasThere.has(`${Number(i.child_id)}:${Number(i.class_id)}`))) {
+      return res.status(400).json({ error: 'Only classes the child attended can be invoiced' });
+    }
 
     await conn.beginTransaction();
     const [result] = await conn.query(

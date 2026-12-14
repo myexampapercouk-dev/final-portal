@@ -4,7 +4,8 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const pool = require('../config/db');
 const { requireAuth, requireRole } = require('../middleware/auth');
-const { sendOtpEmail, sendPasswordResetEmail } = require('../utils/mailer');
+const { sendOtpEmail, sendPasswordResetEmail, sendTeacherCreatedEmail } = require('../utils/mailer');
+const { resetKey, createPasswordLink } = require('../utils/passwordLinks');
 require('dotenv').config();
 
 const router = express.Router();
@@ -210,7 +211,15 @@ router.post('/admin/create-teacher', requireAuth, requireRole('admin'), async (r
       'INSERT INTO users (role, name, email, phone, password_hash) VALUES (?,?,?,?,?)',
       ['teacher', name, email, phone || null, hash]
     );
-    res.status(201).json({ id: result.insertId, name, email, role: 'teacher' });
+    // Email their login details, with a link to choose their own password (valid 7 days)
+    let emailSent = false;
+    try {
+      const setPasswordLink = await createPasswordLink(result.insertId, 7 * 24 * 60 * 60 * 1000);
+      emailSent = (await sendTeacherCreatedEmail(email, { name, password, setPasswordLink })).delivered;
+    } catch (e) {
+      console.error('[TEACHER WELCOME FAILED]', e.message);
+    }
+    res.status(201).json({ id: result.insertId, name, email, role: 'teacher', emailSent });
   } catch (err) {
     res.status(500).json({ error: 'Could not create teacher', details: err.message });
   }
@@ -224,7 +233,6 @@ router.post('/admin/create-teacher', requireAuth, requireRole('admin'), async (r
 // (in system_meta), it expires after 1 hour and works once.
 // ---------------------------------------------------------------
 const RESET_TTL_MS = 60 * 60 * 1000;
-const resetKey = (token) => 'pwreset:' + crypto.createHash('sha256').update(token).digest('hex').slice(0, 40);
 const lastResetRequest = new Map(); // email -> time, so nobody can spam someone's inbox
 
 router.post('/forgot-password', async (req, res) => {

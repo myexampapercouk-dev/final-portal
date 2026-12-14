@@ -1,4 +1,3 @@
-// Backend redeploy trigger
 const express = require('express');
 const pool = require('../config/db');
 const { requireAuth, requireRole } = require('../middleware/auth');
@@ -36,11 +35,29 @@ router.post('/', requireAuth, requireRole('parent'), async (req, res) => {
       return res.status(403).json({ error: 'This class is not available for this child\'s category' });
     }
 
-    const [result] = await pool.query(
-      'INSERT INTO class_registrations (class_id, child_id, status) VALUES (?,?,\'upcoming\')',
+    if (cls.status !== 'scheduled' || new Date(cls.timing).getTime() <= Date.now()) {
+      return res.status(400).json({ error: 'This class has already taken place, so it cannot be booked' });
+    }
+
+    // A booking that was cancelled earlier can be made again
+    const [again] = await pool.query(
+      `UPDATE class_registrations SET status = 'upcoming', present = NULL, cancelled_at = NULL
+       WHERE class_id = ? AND child_id = ? AND status = 'cancelled'`,
       [class_id, child_id]
     );
-    const [row] = await pool.query('SELECT * FROM class_registrations WHERE id = ?', [result.insertId]);
+    if (!again.affectedRows) {
+      await pool.query(
+        'INSERT INTO class_registrations (class_id, child_id, status) VALUES (?,?,\'upcoming\')',
+        [class_id, child_id]
+      );
+    }
+    const [row] = await pool.query('SELECT * FROM class_registrations WHERE class_id = ? AND child_id = ?', [class_id, child_id]);
+    await notifyUser(req.user.id, {
+      type: 'parent_booking',
+      title: `Booking confirmed for ${child.name}`,
+      body: cls.title,
+      link: '/parent/upcoming'
+    });
     res.status(201).json(row[0]);
   } catch (err) {
     if (err.code === 'ER_DUP_ENTRY') {
@@ -91,12 +108,13 @@ router.get('/child/:childId/upcoming', requireAuth, requireRole('parent'), async
   const child = await assertChildOwnership(req.params.childId, req.user.id);
   if (!child) return res.status(403).json({ error: 'Not your child' });
   const [rows] = await pool.query(
-    `SELECT cr.*, c.title, c.timing, c.end_timing, c.venue, c.price, u.name AS teacher_name, co.name AS course_name
+    `SELECT cr.*, c.title, c.timing, c.end_timing, c.venue, c.price, IF(u.removed_at IS NULL, u.name, NULL) AS teacher_name, co.name AS course_name
      FROM class_registrations cr
      JOIN classes c ON c.id = cr.class_id
      JOIN courses co ON co.id = c.course_id
      JOIN users u ON u.id = c.teacher_id
-     WHERE cr.child_id = ? AND cr.status = 'upcoming'
+     WHERE cr.child_id = ? AND cr.status = 'upcoming' AND c.status = 'scheduled'
+       AND COALESCE(c.end_timing, c.timing + INTERVAL 90 MINUTE) > UTC_TIMESTAMP()
      ORDER BY c.timing ASC`,
     [req.params.childId]
   );
@@ -107,12 +125,12 @@ router.get('/child/:childId/attended', requireAuth, requireRole('parent'), async
   const child = await assertChildOwnership(req.params.childId, req.user.id);
   if (!child) return res.status(403).json({ error: 'Not your child' });
   const [rows] = await pool.query(
-    `SELECT cr.*, c.title, c.timing, c.end_timing, c.venue, c.price, u.name AS teacher_name, co.name AS course_name
+    `SELECT cr.*, c.title, c.timing, c.end_timing, c.venue, c.price, IF(u.removed_at IS NULL, u.name, NULL) AS teacher_name, co.name AS course_name
      FROM class_registrations cr
      JOIN classes c ON c.id = cr.class_id
      JOIN courses co ON co.id = c.course_id
      JOIN users u ON u.id = c.teacher_id
-     WHERE cr.child_id = ? AND cr.status = 'attended'
+     WHERE cr.child_id = ? AND cr.status = 'attended' AND cr.present = 1
      ORDER BY c.timing DESC`,
     [req.params.childId]
   );
@@ -347,6 +365,28 @@ router.post('/class/:classId/submit-feedback', requireAuth, requireRole('teacher
     } catch (e) {
       console.error('[APPROVAL EMAIL FAILED]', e.message);
     }
+  }
+
+  // A child the teacher added (no parent yet) is reported to admin only once they have attended
+  try {
+    const [newKids] = await pool.query(
+      `SELECT ch.id, ch.name, ch.category FROM class_registrations cr JOIN children ch ON ch.id = cr.child_id
+       WHERE cr.class_id = ? AND cr.present = 1 AND cr.status <> 'cancelled' AND ch.parent_id IS NULL
+         AND ch.added_by_teacher_id IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.type = 'new_child' AND n.ref_id = ch.id)`,
+      [req.params.classId]
+    );
+    for (const k of newKids) {
+      await notifyAdmin({
+        type: 'new_child',
+        title: `New student attended: ${k.name} (${k.category})`,
+        body: `Added by ${req.user.name}. No parent is linked yet.`,
+        link: '/admin/students?filter=new',
+        refId: k.id
+      });
+    }
+  } catch (e) {
+    console.error('[NEW CHILD NOTIFY FAILED]', e.message);
   }
 
   // Homework becomes visible to parents now that the class is completed: tell the parents of

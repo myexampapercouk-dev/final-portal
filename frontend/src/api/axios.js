@@ -14,4 +14,17 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// The server says this login is no longer valid (expired, or the account was removed): sign out
+api.interceptors.response.use((res) => res, (error) => {
+  const url = error.config?.url || '';
+  if (error.response?.status === 401 && localStorage.getItem('token') && !url.startsWith('/auth/login')) {
+    let role = '';
+    try { role = JSON.parse(localStorage.getItem('user') || '{}').role; } catch (e) { /* unknown */ }
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    window.location.assign(role === 'admin' ? '/admin/login' : '/login');
+  }
+  return Promise.reject(error);
+});
+
 export default api;

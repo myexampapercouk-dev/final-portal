@@ -3,7 +3,8 @@ import api from '../../api/axios';
 import TeacherShell from './TeacherShell';
 import { T, cardStyle, btn } from './theme';
 
-const TABS = ['Upcoming', 'Completed'];
+const TABS = ['Upcoming', 'To complete', 'Completed'];
+const isOver = (s) => new Date(s.end_timing || s.timing).getTime() < Date.now();
 
 // Teachers only view their 1:1 sessions here - admin schedules and cancels them.
 export default function TeacherOneOnOne() {
@@ -26,7 +27,8 @@ export default function TeacherOneOnOne() {
     }
   }
 
-  const upcoming = useMemo(() => sessions.filter((s) => s.status === 'upcoming'), [sessions]);
+  const upcoming = useMemo(() => sessions.filter((s) => s.status === 'upcoming' && !isOver(s)), [sessions]);
+  const overdue = useMemo(() => sessions.filter((s) => s.status === 'upcoming' && isOver(s)), [sessions]);
   const completed = useMemo(() => sessions.filter((s) => s.status === 'completed'), [sessions]);
 
   return (
@@ -49,15 +51,16 @@ export default function TeacherOneOnOne() {
             >
               {t}
               {t === 'Upcoming' && upcoming.length > 0 ? ` (${upcoming.length})` : ''}
+              {t === 'To complete' && overdue.length > 0 ? ` (${overdue.length})` : ''}
               {t === 'Completed' && completed.length > 0 ? ` (${completed.length})` : ''}
             </button>
           ))}
         </div>
 
-        {tab === 'Upcoming' && (
+        {tab !== 'Completed' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {upcoming.length === 0 && <p style={{ color: T.meta }}>No upcoming 1:1 sessions.</p>}
-            {upcoming.map((s) => (
+            {(tab === 'Upcoming' ? upcoming : overdue).length === 0 && <p style={{ color: T.meta }}>{tab === 'Upcoming' ? 'No upcoming 1:1 sessions.' : 'Nothing waiting to be marked complete.'}</p>}
+            {(tab === 'Upcoming' ? upcoming : overdue).map((s) => (
               <div key={s.id} style={{ ...cardStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                 <div>
                   <strong style={{ color: T.navy }}>{s.child_name}</strong> — {s.topic || 'Session'}

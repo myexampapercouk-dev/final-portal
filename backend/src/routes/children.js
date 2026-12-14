@@ -1,7 +1,6 @@
 const express = require('express');
 const pool = require('../config/db');
 const { requireAuth, requireRole } = require('../middleware/auth');
-const { notifyAdmin } = require('../utils/notifications');
 
 const router = express.Router();
 
@@ -48,13 +47,6 @@ router.post('/teacher', requireAuth, requireRole('teacher'), async (req, res) =>
       'INSERT INTO children (parent_id, name, category, added_by_teacher_id) VALUES (NULL,?,?,?)',
       [name.trim(), category, req.user.id]
     );
-    await notifyAdmin({
-      type: 'new_child',
-      title: `New student added: ${name.trim()} (${category})`,
-      body: `Added by ${req.user.name}. No parent is linked yet.`,
-      link: '/admin/students?filter=new',
-      refId: result.insertId
-    });
     const [row] = await pool.query('SELECT * FROM children WHERE id = ?', [result.insertId]);
     res.status(201).json(row[0]);
   } catch (err) {

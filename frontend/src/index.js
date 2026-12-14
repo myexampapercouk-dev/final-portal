@@ -1,10 +1,12 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
+import openPickerOnClick from './utils/openPickerOnClick';
 import App from './App';
 import { showUkTimeEverywhere } from './utils/ukTime';
 
-showUkTimeEverywhere(); // every date and time on the site is shown in UK time
+showUkTimeEverywhere();
+openPickerOnClick(); // every date and time on the site is shown in UK time
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(

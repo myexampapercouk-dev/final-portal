@@ -5,24 +5,59 @@ const { requireAuth, requireRole } = require('../middleware/auth');
 const { notifyUser, adminOnlyClause } = require('../utils/notifications');
 const { sendFeedbackReadyEmail, sendChildLinkedEmail, sendParentCreatedEmail } = require('../utils/mailer');
 
+const { createPasswordLink } = require('../utils/passwordLinks');
+
 const router = express.Router();
 router.use(requireAuth, requireRole('admin'));
 
 // "Tutors" menu - list all teachers
 router.get('/teachers', async (req, res) => {
   const [rows] = await pool.query(
-    `SELECT id, name, email, phone, created_at FROM users WHERE role = 'teacher' ORDER BY name`
+    `SELECT id, name, email, phone, created_at FROM users WHERE role = 'teacher' AND removed_at IS NULL ORDER BY name`
   );
   res.json(rows);
 });
 
+// Edit a teacher's details. Their classes are not touched.
+router.put('/teachers/:id', async (req, res) => {
+  const name = String(req.body.name || '').trim();
+  const email = String(req.body.email || '').trim();
+  const phone = String(req.body.phone || '').trim();
+  if (!name || !email) return res.status(400).json({ error: 'Name and email are required' });
+  const [clash] = await pool.query('SELECT id FROM users WHERE email = ? AND id <> ?', [email, req.params.id]);
+  if (clash.length) return res.status(409).json({ error: 'That email is already used by another account' });
+  const [result] = await pool.query(
+    `UPDATE users SET name = ?, email = ?, phone = ? WHERE id = ? AND role = 'teacher' AND removed_at IS NULL`,
+    [name, email, phone || null, req.params.id]
+  );
+  if (!result.affectedRows) return res.status(404).json({ error: 'Teacher not found' });
+  res.json({ success: true });
+});
+
+// Removing a teacher ends their access but keeps the row, so their classes, bookings, registers
+// and feedback are never deleted. The email is freed so it can be added again.
 router.delete('/teachers/:id', async (req, res) => {
-  await pool.query(`DELETE FROM users WHERE id = ? AND role = 'teacher'`, [req.params.id]);
+  await pool.query(
+    `UPDATE users SET removed_at = UTC_TIMESTAMP(), email = CONCAT('removed-', id, '-', LEFT(email, 120)), password_hash = '!'
+     WHERE id = ? AND role = 'teacher' AND removed_at IS NULL`,
+    [req.params.id]
+  );
   res.json({ success: true });
 });
 
 // "Parents" menu - view all parents and their associated children
 router.get('/parents', async (req, res) => {
+  // ?q= searches name, email and phone (used by the parent picker)
+  const q = String(req.query.q || '').trim();
+  if (req.query.q !== undefined) {
+    const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    const [found] = await pool.query(
+      `SELECT id, name, email, phone FROM users WHERE role = 'parent' AND (name LIKE ? OR email LIKE ? OR phone LIKE ?)
+       ORDER BY name LIMIT 20`,
+      [like, like, like]
+    );
+    return res.json(found);
+  }
   const [parents] = await pool.query(`SELECT id, name, email, phone FROM users WHERE role = 'parent'`);
   const [children] = await pool.query('SELECT * FROM children');
   res.json(parents.map((p) => ({ ...p, children: children.filter((c) => c.parent_id === p.id) })));
@@ -67,10 +102,12 @@ router.put('/students/:id/parent', async (req, res) => {
 
   // Let the parent know the child now appears on their account (not when nothing changed)
   if (Number(existing[0].parent_id) !== Number(parent_id)) {
+    const [allChildren] = await pool.query('SELECT name, category FROM children WHERE parent_id = ? ORDER BY name', [parent_id]);
     await sendChildLinkedEmail(parents[0].email, {
       parentName: parents[0].name,
       childName: existing[0].name,
-      category: existing[0].category
+      category: existing[0].category,
+      children: allChildren
     });
     await notifyUser(parents[0].id, {
       type: 'parent_child_linked',
@@ -103,7 +140,9 @@ router.post('/students/:id/create-parent', async (req, res) => {
     await resolveNewChildNotifications(req.params.id);
 
     // Welcome the new parent and tell them which child is on their account
-    await sendParentCreatedEmail(email, { parentName: name, childName: child[0].name, category: child[0].category, password });
+    const [allChildren] = await pool.query('SELECT name, category FROM children WHERE parent_id = ? ORDER BY name', [created.insertId]);
+    const setPasswordLink = await createPasswordLink(created.insertId, 7 * 24 * 60 * 60 * 1000);
+    await sendParentCreatedEmail(email, { parentName: name, childName: child[0].name, category: child[0].category, password, children: allChildren, setPasswordLink });
     await notifyUser(created.insertId, {
       type: 'parent_child_linked',
       title: `${child[0].name} has been added to your account`,
@@ -144,7 +183,7 @@ router.get('/classes/:id/feedback-review', async (req, res) => {
     `SELECT c.id, c.title, c.timing, c.feedback_status, co.name AS course_name, u.name AS teacher_name
      FROM classes c
      JOIN courses co ON co.id = c.course_id
-     JOIN users u ON u.id = c.teacher_id
+     LEFT JOIN users u ON u.id = c.teacher_id
      WHERE c.id = ?`,
     [req.params.id]
   );

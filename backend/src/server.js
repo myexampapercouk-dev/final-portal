@@ -13,7 +13,7 @@ const mockExamsRoutes = require('./routes/mockExams');
 const invoicesRoutes = require('./routes/invoices');
 const adminRoutes = require('./routes/admin');
 const homeworkRoutes = require('./routes/homework');
-const { restoreMissingMaterial } = require('./utils/materialFiles');
+const { ensureUserSchema } = require('./utils/userSchema');
 const notificationsRoutes = require('./routes/notifications');
 const { ensureNotificationSchema } = require('./utils/notifications');
 const { ensureHomeworkSchema } = require('./utils/homeworkFiles');
@@ -30,8 +30,9 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// Serve uploaded class-material files (e.g. /uploads/materials/xxx.pdf)
-app.use('/uploads/materials', restoreMissingMaterial);
+// Class materials are for teachers and admin only: they are opened through
+// /api/classes/materials/:id/file, never by a public link
+app.use('/uploads/materials', (req, res) => res.status(404).json({ error: 'Not found' }));
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
@@ -72,6 +73,7 @@ const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
   console.log(`Edu Portal API running on port ${PORT}`);
   ensureNotificationSchema();
+  ensureUserSchema().catch(() => {});
   ensureHomeworkSchema().catch(() => {});
   ensureSampleMaterial();
   startCategoryUpgradeJob();

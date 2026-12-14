@@ -79,7 +79,7 @@ export default function ParentDashboard() {
 
   const outstanding = invoices.filter((i) => i.status === 'unpaid').reduce((s, i) => s + Number(i.total_amount), 0);
 
-  const nextOneOnOne = oneOnOne.filter((o) => o.status === 'upcoming').sort((a, b) => new Date(a.timing) - new Date(b.timing))[0];
+  const nextOneOnOne = oneOnOne.filter((o) => o.status === 'upcoming' && new Date(o.end_timing || o.timing).getTime() > Date.now()).sort((a, b) => new Date(a.timing) - new Date(b.timing))[0];
   const nextClass = [...upcoming.map((r) => ({ ...r, kind: 'class' })), ...(nextOneOnOne ? [{ ...nextOneOnOne, kind: '1:1' }] : [])]
     .sort((a, b) => new Date(a.timing) - new Date(b.timing))[0];
 

@@ -29,21 +29,19 @@ async function keepMaterialCopy(file) {
   }
 }
 
-// Express middleware, placed before express.static for /uploads/materials/<file>
-async function restoreMissingMaterial(req, res, next) {
+// Puts a file back on disk from its database copy if a redeploy removed it
+async function restoreMaterial(name) {
   try {
-    const name = path.basename(decodeURIComponent(req.path));
-    if (!name || fs.existsSync(path.join(dir, name))) return next();
+    if (!name || fs.existsSync(path.join(dir, name))) return;
     await ensureTable();
     const [rows] = await pool.query('SELECT data FROM material_files WHERE file_name = ?', [name]);
     if (rows.length) {
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFile(path.join(dir, name), rows[0].data, () => {});
+      fs.writeFileSync(path.join(dir, name), rows[0].data);
     }
   } catch (e) {
     console.error('[MATERIAL RESTORE FAILED]', e.message);
   }
-  next();
 }
 
-module.exports = { keepMaterialCopy, restoreMissingMaterial, materialsDir: dir };
+module.exports = { keepMaterialCopy, restoreMaterial, materialsDir: dir };

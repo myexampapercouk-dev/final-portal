@@ -49,7 +49,8 @@ export default function OneOnOneClasses() {
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {rows.map((o) => {
-          const status = STATUS[o.status] || STATUS.scheduled;
+          const over = o.status === 'upcoming' && new Date(o.end_timing || o.timing).getTime() < Date.now();
+          const status = over ? { bg: P.cream, fg: P.meta, label: 'Time passed' } : STATUS[o.status] || STATUS.scheduled;
           return (
             <div key={o.id} style={cardStyle}>
               <div style={{ display: 'flex', gap: 14 }}>
@@ -63,7 +64,7 @@ export default function OneOnOneClasses() {
                     {new Date(o.timing).toLocaleString(undefined, { weekday: 'long', hour: '2-digit', minute: '2-digit' })} · Teacher: {o.teacher_name}
                   </div>
                   {o.notes && <div style={{ fontSize: 12.5, color: P.navy, marginTop: 6 }}>{o.notes}</div>}
-                  {o.status === 'upcoming' && (
+                  {o.status === 'upcoming' && !over && (
                     <div style={{ marginTop: 12 }}>
                       <button
                         style={btn('danger')}

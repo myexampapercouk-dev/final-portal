@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import api from '../../api/axios';
+import { useNavigate } from 'react-router-dom';
 import ParentShell from './ParentShell';
 import ChildPills from './ChildPills';
 import ClassDetails from './ClassDetails';
@@ -10,12 +11,16 @@ import { P, cardStyle, btn, inputStyle, labelStyle } from './theme';
 // course the parent picked. The search box searches whichever level is showing.
 export default function RegisterForClasses() {
   const { selectedChild } = useParent();
+  const navigate = useNavigate();
   const [classes, setClasses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [registeredIds, setRegisteredIds] = useState([]);
   const [courseId, setCourseId] = useState(null); // null = the course list
+  const [confirming, setConfirming] = useState(null); // class waiting for "Confirm booking"
+  const [booked, setBooked] = useState(null); // { title, child } for the success pop-up
+  const [saving, setSaving] = useState(false);
 
   const load = useCallback(() => {
     if (!selectedChild) { setClasses([]); setLoading(false); return; }
@@ -29,13 +34,19 @@ export default function RegisterForClasses() {
   // A different child has different classes: start again from the course list
   useEffect(() => { load(); setRegisteredIds([]); setCourseId(null); setSearch(''); }, [load]);
 
-  async function register(classId) {
+  async function register() {
+    const cls = confirming;
     setError('');
+    setSaving(true);
     try {
-      await api.post('/registrations', { class_id: classId, child_id: selectedChild.id });
-      setRegisteredIds((ids) => [...ids, classId]);
+      await api.post('/registrations', { class_id: cls.id, child_id: selectedChild.id });
+      setRegisteredIds((ids) => [...ids, cls.id]);
+      setBooked({ title: cls.title, child: selectedChild.name });
     } catch (err) {
       setError(err.response?.data?.error || 'Could not register');
+    } finally {
+      setSaving(false);
+      setConfirming(null);
     }
   }
 
@@ -133,12 +144,50 @@ export default function RegisterForClasses() {
                     <span style={{ fontSize: 11, fontWeight: 600, background: P.cream, color: P.meta, padding: '3px 10px', borderRadius: 999 }}>{c.registered_count} registered</span>
                   </div>
                 </div>
-                <button style={{ ...btn('gold'), alignSelf: 'center', flexShrink: 0 }} onClick={() => register(c.id)}>Register</button>
+                <button style={{ ...btn('gold'), alignSelf: 'center', flexShrink: 0 }} onClick={() => { setError(''); setConfirming(c); }}>Register</button>
               </div>
             </div>
           ))}
         </div>
       )}
+
+      {confirming && selectedChild && (
+        <Dialog>
+          <h3 style={dialogTitle}>Confirm booking</h3>
+          <p style={{ color: P.meta, marginTop: 0 }}>Book <strong>{selectedChild.name}</strong> on this class?</p>
+          <div style={{ fontWeight: 600, color: P.navy }}>{confirming.title}</div>
+          <ClassDetails c={confirming} />
+          <div style={dialogButtons}>
+            <button type="button" style={btn('secondary')} onClick={() => setConfirming(null)} disabled={saving}>Cancel</button>
+            <button type="button" style={btn('gold')} onClick={register} disabled={saving}>{saving ? 'Booking...' : 'Confirm booking'}</button>
+          </div>
+        </Dialog>
+      )}
+
+      {booked && (
+        <Dialog>
+          <div style={{ fontSize: 40, textAlign: 'center' }} aria-hidden="true">{'\u2705'}</div>
+          <h3 style={{ ...dialogTitle, textAlign: 'center' }}>Booking confirmed</h3>
+          <p style={{ color: P.meta, textAlign: 'center' }}>{booked.child} is registered for <strong>{booked.title}</strong>.</p>
+          <div style={{ ...dialogButtons, justifyContent: 'center' }}>
+            <button type="button" style={btn('secondary')} onClick={() => setBooked(null)}>Book another</button>
+            <button type="button" style={btn('gold')} onClick={() => navigate('/parent/upcoming')}>View upcoming classes</button>
+          </div>
+        </Dialog>
+      )}
     </ParentShell>
+  );
+}
+
+const dialogTitle = { fontFamily: P.headlineFont, color: P.navy, fontSize: 20, margin: '0 0 8px' };
+const dialogButtons = { display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 18 };
+
+function Dialog({ children }) {
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(22,36,61,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 400 }}>
+      <div role="dialog" aria-modal="true" style={{ background: '#fff', borderRadius: 16, padding: 24, width: '100%', maxWidth: 420, maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,.35)' }}>
+        {children}
+      </div>
+    </div>
   );
 }

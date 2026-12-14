@@ -78,7 +78,7 @@ async function sendPasswordResetEmail(toEmail, { name, link }) {
 
 // Sent when the admin creates a brand-new parent account for a child. It carries
 // the temporary password the admin set, so the parent can sign in straight away.
-async function sendParentCreatedEmail(toEmail, { parentName, childName, category, password }) {
+async function sendParentCreatedEmail(toEmail, { parentName, childName, category, password, children = [], setPasswordLink }) {
     const portalUrl = process.env.PORTAL_URL || 'https://portal.myexampapers.co.uk';
     const link = `${portalUrl}/login`;
 
@@ -92,12 +92,12 @@ async function sendParentCreatedEmail(toEmail, { parentName, childName, category
             from: process.env.SMTP_FROM || process.env.SMTP_USER,
             to: toEmail,
             subject: `Your parent account is ready - ${childName} has been added`,
-            text: `Hi ${parentName},\n\nA parent account has been created for you and ${childName} (${category}) has been added to it.\n\nSign in with:\nEmail: ${toEmail}\nTemporary password: ${password}\n\nSign in here: ${link}`,
+            text: `Hi ${parentName},\n\nA parent account has been created for you.\nChildren on your account: ${childList(children, childName, category)}\n\nSign in with:\nEmail: ${toEmail}\nTemporary password: ${password}\n\nSign in here: ${link}${setPasswordLink ? `\nOr choose your own password (link valid for 7 days): ${setPasswordLink}` : ''}`,
             html: layout({
                 preheader: `${childName} has been added to your new parent account`,
                 icon: '&#127881;', pillHtml: pill('Account ready', '#E6F4EA', '#1E7B3A'),
                 title: 'Your parent account is ready',
-                bodyHtml: p(`Hi ${escapeHtml(parentName)},`) + p(`A parent account has been created for you, and <b>${escapeHtml(childName)}</b> (${escapeHtml(category)}) has been added to it. Sign in with these details:`) + detailsCard([['Email', escapeHtml(toEmail)], ['Temporary password', `<span style="font-family:Consolas,'Courier New',monospace;background:#fff;border:1px dashed #C9A227;padding:3px 10px;border-radius:6px">${escapeHtml(password)}</span>`]]) + button('Sign in to the portal', link) + note('For your security, please change your password after you first sign in.')
+                bodyHtml: p(`Hi ${escapeHtml(parentName)},`) + p('A parent account has been created for you. Sign in with these details:') + detailsCard([['Email', escapeHtml(toEmail)], ['Temporary password', `<span style="font-family:Consolas,'Courier New',monospace;background:#fff;border:1px dashed #C9A227;padding:3px 10px;border-radius:6px">${escapeHtml(password)}</span>`], ['Your children', escapeHtml(childList(children, childName, category))]]) + (setPasswordLink ? button('Create your own password', setPasswordLink) + note(`This link works once and is valid for 7 days. You can also <a href="${link}">sign in</a> with the temporary password.`) : button('Sign in to the portal', link))
             })
         });
         return { delivered: true };
@@ -108,7 +108,7 @@ async function sendParentCreatedEmail(toEmail, { parentName, childName, category
 }
 
 // Sent when the admin links a child to an existing parent's account.
-async function sendChildLinkedEmail(toEmail, { parentName, childName, category }) {
+async function sendChildLinkedEmail(toEmail, { parentName, childName, category, children = [] }) {
     const portalUrl = process.env.PORTAL_URL || 'https://portal.myexampapers.co.uk';
     const link = `${portalUrl}/parent`;
 
@@ -127,7 +127,7 @@ async function sendChildLinkedEmail(toEmail, { parentName, childName, category }
                 preheader: `${childName} (${category}) is now on your parent account`,
                 icon: '&#127891;', pillHtml: pill('Child added', '#E6F4EA', '#1E7B3A'),
                 title: `${childName} has been added`,
-                bodyHtml: p(`Hi ${escapeHtml(parentName)},`) + p(`<b>${escapeHtml(childName)}</b> (${escapeHtml(category)}) has been added to your parent account. You can now see their classes, feedback and homework in the portal.`) + button('Open the portal', link)
+                bodyHtml: p(`Hi ${escapeHtml(parentName)},`) + p(`<b>${escapeHtml(childName)}</b> (${escapeHtml(category)}) has been added to your parent account. You can now see their classes, feedback and homework in the portal.`) + detailsCard([['Your children', escapeHtml(childList(children, childName, category))]]) + button('Open the portal', link)
             })
         });
         return { delivered: true };
@@ -237,4 +237,40 @@ async function sendFeedbackApprovalEmail(toEmail, { adminName, className, teache
     }
 }
 
-module.exports = { sendFeedbackApprovalEmail, sendOtpEmail, sendPasswordResetEmail, sendParentCreatedEmail, sendChildLinkedEmail, sendClassCompletedEmail, sendFeedbackReadyEmail, smtpConfigured };
+// "Aarav (7+), Anaya (10+)"
+function childList(children, childName, category) {
+    const list = children.length ? children : [{ name: childName, category }];
+    return list.map((c) => `${c.name} (${c.category})`).join(', ');
+}
+
+// Sent when admin adds a teacher: username, temporary password and a set-your-own-password link
+async function sendTeacherCreatedEmail(toEmail, { name, password, setPasswordLink }) {
+    const portalUrl = process.env.PORTAL_URL || 'https://portal.myexampapers.co.uk';
+    const link = `${portalUrl}/login`;
+
+    if (!transporter) {
+        console.log(`[DEV - no SMTP configured] Teacher welcome email for ${toEmail}`);
+        return { delivered: false };
+    }
+
+    try {
+        await transporter.sendMail({
+            from: process.env.SMTP_FROM || process.env.SMTP_USER,
+            to: toEmail,
+            subject: 'Your MyExamPapers teacher account is ready',
+            text: `Hi ${name},\n\nA teacher account has been created for you.\n\nUsername: ${toEmail}\nTemporary password: ${password}\n\nSign in: ${link}\nOr choose your own password (link valid for 7 days): ${setPasswordLink}`,
+            html: layout({
+                preheader: 'Your login details and a link to choose your own password',
+                icon: '&#127891;', pillHtml: pill('Teacher account', '#E6F4EA', '#1E7B3A'),
+                title: 'Welcome to MyExamPapers',
+                bodyHtml: p(`Hi ${escapeHtml(name)},`) + p('A teacher account has been created for you.') + detailsCard([['Username', escapeHtml(toEmail)], ['Temporary password', `<span style="font-family:Consolas,'Courier New',monospace">${escapeHtml(password)}</span>`]]) + button('Create your own password', setPasswordLink) + note(`This link works once and is valid for 7 days. You can also <a href="${link}">sign in</a> with the temporary password.`)
+            })
+        });
+        return { delivered: true };
+    } catch (err) {
+        console.error('[TEACHER CREATED EMAIL FAILED]', err.code || '', err.message);
+        return { delivered: false };
+    }
+}
+
+module.exports = { sendTeacherCreatedEmail, sendFeedbackApprovalEmail, sendOtpEmail, sendPasswordResetEmail, sendParentCreatedEmail, sendChildLinkedEmail, sendClassCompletedEmail, sendFeedbackReadyEmail, smtpConfigured };

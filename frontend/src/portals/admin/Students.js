@@ -10,11 +10,19 @@ function LinkParentModal({ student, onClose, onDone }) {
   const [mode, setMode] = useState('pick'); // pick | create
   const [parents, setParents] = useState([]);
   const [parentId, setParentId] = useState('');
+  const [query, setQuery] = useState('');
   const [form, setForm] = useState({ name: '', email: '', phone: '', password: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { api.get('/admin/parents').then(({ data }) => setParents(data)); }, []);
+  // Search on the server as the admin types; the latest search wins
+  useEffect(() => {
+    let stale = false;
+    const t = setTimeout(() => {
+      api.get('/admin/parents', { params: { q: query } }).then(({ data }) => { if (!stale) setParents(data); });
+    }, 250);
+    return () => { stale = true; clearTimeout(t); };
+  }, [query]);
 
   async function submit(e) {
     e.preventDefault();
@@ -53,10 +61,17 @@ function LinkParentModal({ student, onClose, onDone }) {
         {mode === 'pick' ? (
           <>
             <label style={labelStyle}>Parent</label>
-            <select value={parentId} onChange={(e) => setParentId(e.target.value)} style={inputStyle}>
-              <option value="">Select a parent...</option>
-              {parents.map((p) => <option key={p.id} value={p.id}>{p.name} - {p.email}</option>)}
-            </select>
+            <input autoFocus value={query} onChange={(e) => { setQuery(e.target.value); setParentId(''); }} placeholder="Search by name, email or phone..." style={inputStyle} />
+            <div role="listbox" style={{ maxHeight: 220, overflowY: 'auto', border: `1px solid ${A.line}`, borderRadius: 10, marginTop: 8 }}>
+              {parents.length === 0 && <div style={{ padding: 10, color: A.meta, fontSize: 13 }}>No parent found.</div>}
+              {parents.map((p) => (
+                <div key={p.id} role="option" aria-selected={parentId === p.id} onClick={() => setParentId(p.id)}
+                  style={{ padding: '8px 12px', cursor: 'pointer', borderBottom: `1px solid ${A.line}`, background: parentId === p.id ? A.goldSoft : '#fff' }}>
+                  <div style={{ color: A.navy, fontWeight: 600, fontSize: 13.5 }}>{p.name}</div>
+                  <div style={{ color: A.meta, fontSize: 12 }}>{p.email}{p.phone ? ` - ${p.phone}` : ''}</div>
+                </div>
+              ))}
+            </div>
           </>
         ) : (
           <>

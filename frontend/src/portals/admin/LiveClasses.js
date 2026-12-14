@@ -56,7 +56,7 @@ export function LiveClassesPanel({ compact = false }) {
   function openEdit(cl) {
     setError('');
     setEditing({
-      id: cl.id, title: cl.title, teacher_id: String(cl.teacher_id), timing: toUkInput(cl.timing),
+      id: cl.id, title: cl.title, teacher_id: cl.teacher_name ? String(cl.teacher_id) : '', timing: toUkInput(cl.timing),
       end_timing: toUkInput(cl.end_timing), venue: cl.venue || '', price: cl.price === null || cl.price === undefined ? '' : String(cl.price)
     });
   }
@@ -127,7 +127,7 @@ export function LiveClassesPanel({ compact = false }) {
                     <div style={{ fontSize: 12, color: A.meta }}>
                       {new Date(cl.timing).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                       {cl.end_timing ? ` - ${new Date(cl.end_timing).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
-                      {' (UK time)'}{' · '}{cl.teacher_name}{cl.venue ? ` · ${cl.venue}` : ''}
+                      {' (UK time)'}{' · '}{cl.teacher_name || 'No teacher'}{cl.venue ? ` · ${cl.venue}` : ''}
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -148,7 +148,8 @@ export function LiveClassesPanel({ compact = false }) {
             <label style={labelStyle}>Class title</label>
             <input required value={editing.title} onChange={(e) => setEditing((f) => ({ ...f, title: e.target.value }))} style={inputStyle} />
             <label style={labelStyle}>Assigned teacher</label>
-            <select required value={editing.teacher_id} onChange={(e) => setEditing((f) => ({ ...f, teacher_id: e.target.value }))} style={inputStyle}>
+            <select value={editing.teacher_id} onChange={(e) => setEditing((f) => ({ ...f, teacher_id: e.target.value }))} style={inputStyle}>
+              {!editing.teacher_id && <option value="">No teacher - choose one</option>}
               {teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
             <label style={labelStyle}>Start time (UK)</label>

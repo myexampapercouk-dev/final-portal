@@ -84,6 +84,12 @@ export default function AdminHomework() {
     setBusy(true);
     try {
       await api.put(`/homework/${editing.id}`, { title: editing.title, total_questions: editing.total_questions });
+      if (editing.newHomework || editing.newAnswer) {
+        const fd = new FormData();
+        if (editing.newHomework) fd.append('homework', editing.newHomework);
+        if (editing.newAnswer) fd.append('answer', editing.newAnswer);
+        await api.put(`/homework/${editing.id}/files`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      }
       setEditing(null);
       load();
     } catch (err) {
@@ -215,7 +221,10 @@ export default function AdminHomework() {
             <input required value={editing.title} onChange={(e) => setEditing((f) => ({ ...f, title: e.target.value }))} style={inputStyle} />
             <label style={labelStyle}>Total number of questions</label>
             <input required type="number" min="1" step="1" value={editing.total_questions} onChange={(e) => setEditing((f) => ({ ...f, total_questions: e.target.value }))} style={inputStyle} />
-            <p style={{ fontSize: 12, color: A.meta, marginTop: 8 }}>To replace the PDF files, delete this homework and add it again.</p>
+            <label style={labelStyle}>Replace homework PDF (optional)</label>
+            <input type="file" accept="application/pdf" onChange={(e) => { const file = e.target.files[0] || null; setEditing((f) => ({ ...f, newHomework: file })); }} />
+            <label style={labelStyle}>Add or replace answers PDF (optional)</label>
+            <input type="file" accept="application/pdf" onChange={(e) => { const file = e.target.files[0] || null; setEditing((f) => ({ ...f, newAnswer: file })); }} />
             {errorBox}
             <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
               <button type="submit" disabled={busy} style={btn('gold')}>{busy ? 'Saving...' : 'Save changes'}</button>

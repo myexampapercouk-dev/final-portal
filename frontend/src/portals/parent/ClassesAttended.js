@@ -39,7 +39,7 @@ export default function ClassesAttended() {
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 600, color: P.navy, fontFamily: P.headlineFont, fontSize: 16 }}>{r.title}</div>
                 <div style={{ fontSize: 12.5, color: P.meta, marginTop: 2 }}>
-                  {new Date(r.timing).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })} · Teacher: {r.teacher_name}
+                  {new Date(r.timing).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })} · Teacher: {r.teacher_name || 'To be assigned'}
                 </div>
               </div>
             </div>

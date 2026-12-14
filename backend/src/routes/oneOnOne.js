@@ -10,7 +10,7 @@ const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 router.post('/', requireAuth, requireRole('admin'), async (req, res) => {
   const { child_id, teacher_id, topic, timing, end_timing, notes } = req.body;
   if (!child_id || !teacher_id || !timing) return res.status(400).json({ error: 'child, teacher and start time are required' });
-  const [teacher] = await pool.query(`SELECT id FROM users WHERE id = ? AND role = 'teacher'`, [teacher_id]);
+  const [teacher] = await pool.query(`SELECT id FROM users WHERE id = ? AND role = 'teacher' AND removed_at IS NULL`, [teacher_id]);
   if (!teacher.length) return res.status(404).json({ error: 'Teacher not found' });
   const [child] = await pool.query('SELECT id, name, parent_id FROM children WHERE id = ?', [child_id]);
   if (!child.length) return res.status(404).json({ error: 'Child not found' });
@@ -35,12 +35,12 @@ router.post('/', requireAuth, requireRole('admin'), async (req, res) => {
 // ADMIN: every teacher with how many 1:1 sessions they have in each state
 router.get('/admin/teachers', requireAuth, requireRole('admin'), async (req, res) => {
   const [rows] = await pool.query(
-    `SELECT u.id, u.name, u.email,
+    `SELECT u.id, IF(u.removed_at IS NULL, u.name, CONCAT(u.name, ' (removed)')) AS name, u.email,
             COALESCE(SUM(o.status = 'upcoming'), 0) AS upcoming,
             COALESCE(SUM(o.status = 'completed'), 0) AS completed,
             COALESCE(SUM(o.status = 'cancelled'), 0) AS cancelled
      FROM users u LEFT JOIN one_on_one_classes o ON o.teacher_id = u.id
-     WHERE u.role = 'teacher' GROUP BY u.id ORDER BY u.name`
+     WHERE u.role = 'teacher' GROUP BY u.id HAVING MAX(u.removed_at) IS NULL OR upcoming > 0 ORDER BY name`
   );
   res.json(rows.map((r) => ({ ...r, upcoming: Number(r.upcoming), completed: Number(r.completed), cancelled: Number(r.cancelled) })));
 });

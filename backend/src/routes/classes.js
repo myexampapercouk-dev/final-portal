@@ -3,7 +3,9 @@ const pool = require('../config/db');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const uploadMaterials = require('../middleware/uploadClass');
 const { keepCopy, ensureHomeworkSchema, resolveQuestions } = require('../utils/homeworkFiles');
-const { keepMaterialCopy } = require('../utils/materialFiles');
+const { keepMaterialCopy, restoreMaterial, materialsDir } = require('../utils/materialFiles');
+const fs = require('fs');
+const path = require('path');
 
 const router = express.Router();
 
@@ -117,7 +119,7 @@ router.get('/', requireAuth, async (req, res) => {
   let rows;
   if (req.user.role === 'admin') {
     [rows] = await pool.query(
-      `SELECT c.*, co.name AS course_name, u.name AS teacher_name
+      `SELECT c.*, co.name AS course_name, IF(u.removed_at IS NULL, u.name, NULL) AS teacher_name
        FROM classes c
        JOIN courses co ON co.id = c.course_id
        JOIN users u ON u.id = c.teacher_id
@@ -153,13 +155,14 @@ router.get('/available', requireAuth, requireRole('parent'), async (req, res) =>
   const category = childRows[0].category;
 
   const [rows] = await pool.query(
-    `SELECT c.*, co.name AS course_name, co.description AS course_description, u.name AS teacher_name
+    `SELECT c.*, co.name AS course_name, co.description AS course_description, IF(u.removed_at IS NULL, u.name, NULL) AS teacher_name
      FROM classes c
      JOIN class_categories cc ON cc.class_id = c.id
      JOIN courses co ON co.id = c.course_id
      JOIN users u ON u.id = c.teacher_id
      WHERE cc.category = ?
        AND c.status = 'scheduled'
+       AND c.timing > UTC_TIMESTAMP()
        AND c.id NOT IN (
          SELECT class_id FROM class_registrations
          WHERE child_id = ? AND status IN ('upcoming','attended')
@@ -167,19 +170,47 @@ router.get('/available', requireAuth, requireRole('parent'), async (req, res) =>
      ORDER BY c.timing ASC`,
     [category, child_id]
   );
-  res.json(await attachExtras(rows));
+  // Class materials are for teachers only, so parents are never sent them
+  res.json((await attachExtras(rows)).map((c) => ({ ...c, materials: [] })));
 });
 
-// Update a class (admin only) - text fields only; materials are managed via /:id/materials
+// ADMIN / the class's TEACHER: open a material file. There is no public link to these files.
+router.get('/materials/:materialId/file', requireAuth, requireRole('admin', 'teacher'), async (req, res) => {
+  const [rows] = await pool.query(
+    `SELECT m.file_name, m.file_path, c.teacher_id FROM class_materials m JOIN classes c ON c.id = m.class_id WHERE m.id = ?`,
+    [req.params.materialId]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'File not found' });
+  if (req.user.role === 'teacher' && rows[0].teacher_id !== req.user.id) return res.status(403).json({ error: 'Not your class' });
+  const name = path.basename(rows[0].file_path);
+  await restoreMaterial(name);
+  const full = path.join(materialsDir, name);
+  if (!fs.existsSync(full)) return res.status(404).json({ error: 'File missing on server - please ask admin to upload it again' });
+  res.type(path.extname(name) || 'application/octet-stream');
+  res.set({ 'Content-Disposition': 'inline', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  fs.createReadStream(full).pipe(res);
+});
+
+// Update a class (admin only) - details and categories; materials are managed via /:id/materials
 router.put('/:id', requireAuth, requireRole('admin'), async (req, res) => {
   const { title, teacher_id, timing, end_timing, venue, price } = req.body;
   const [existing] = await pool.query('SELECT * FROM classes WHERE id = ?', [req.params.id]);
   if (!existing.length) return res.status(404).json({ error: 'Class not found' });
+  const { categories } = req.body;
+  if (categories !== undefined && (!Array.isArray(categories) || !categories.length)) {
+    return res.status(400).json({ error: 'Choose at least one category' });
+  }
+  if (categories) {
+    await pool.query('DELETE FROM class_categories WHERE class_id = ?', [req.params.id]);
+    for (const cat of [...new Set(categories)]) {
+      await pool.query('INSERT INTO class_categories (class_id, category) VALUES (?,?)', [req.params.id, cat]);
+    }
+  }
   await pool.query(
     `UPDATE classes SET title=?, teacher_id=?, timing=?, end_timing=?, venue=?, price=? WHERE id=?`,
     [
       title ?? existing[0].title,
-      teacher_id ?? existing[0].teacher_id,
+      teacher_id || existing[0].teacher_id,
       timing ?? existing[0].timing,
       end_timing === undefined ? existing[0].end_timing : (end_timing || null),
       venue === undefined ? existing[0].venue : (venue || null),

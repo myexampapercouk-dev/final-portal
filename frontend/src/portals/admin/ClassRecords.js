@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import api, { FILE_BASE_URL } from '../../api/axios';
+import api from '../../api/axios';
+import openFile from '../../utils/openFile';
 import AdminShell from './AdminShell';
 import { A, cardStyle, btn, inputStyle, badge, thStyle, tdStyle } from './theme';
 
@@ -97,7 +98,7 @@ export default function ClassRecords() {
             <div key={cl.id} onClick={() => { setClassId(cl.id); setTab('details'); setSearch(''); }} style={{ ...cardStyle, cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <div>
                 <strong style={{ color: A.navy }}>{cl.title}</strong>
-                <div style={{ fontSize: 12, color: A.meta }}>{fmt(cl.timing)} · {cl.teacher_name}</div>
+                <div style={{ fontSize: 12, color: A.meta }}>{fmt(cl.timing)} · {cl.teacher_name || 'No teacher'}</div>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {(cl.categories || []).map((cat) => <span key={cat} style={badge(A.goldSoft, '#7A5B00')}>{cat}</span>)}
@@ -121,7 +122,7 @@ export default function ClassRecords() {
           {tab === 'details' && (
             <div style={cardStyle}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14, fontSize: 13.5 }}>
-                {[['Course', cls.course_name], ['Teacher', cls.teacher_name], ['Starts', fmt(cls.timing)], ['Ends', cls.end_timing ? fmt(cls.end_timing) : '-'],
+                {[['Course', cls.course_name], ['Teacher', cls.teacher_name || 'No teacher'], ['Starts', fmt(cls.timing)], ['Ends', cls.end_timing ? fmt(cls.end_timing) : '-'],
                   ['Venue', cls.venue || '-'], ['Price', cls.price !== null && cls.price !== undefined ? '£' + Number(cls.price).toFixed(2) : '-'],
                   ['Age groups', (cls.categories || []).join(', ')], ['Status', cls.status], ['Feedback', cls.feedback_status]].map(([k, v]) => (
                   <div key={k}><div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.06em', color: A.meta, fontWeight: 600 }}>{k}</div><div style={{ color: A.navy, marginTop: 2 }}>{v}</div></div>
@@ -130,7 +131,7 @@ export default function ClassRecords() {
               {cls.materials && cls.materials.length > 0 && (
                 <div style={{ marginTop: 14 }}>
                   <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.06em', color: A.meta, fontWeight: 600 }}>Materials</div>
-                  {cls.materials.map((m) => <div key={m.id}><a href={`${FILE_BASE_URL}${m.file_path}`} target="_blank" rel="noreferrer" style={{ color: A.navy, fontSize: 13 }}>{m.file_name}</a></div>)}
+                  {cls.materials.map((m) => <div key={m.id}><button type="button" onClick={() => openFile(`/classes/materials/${m.id}/file`)} style={{ background: 'none', border: 'none', padding: 0, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit', color: A.navy, fontSize: 13 }}>{m.file_name}</button></div>)}
                 </div>
               )}
               <p style={{ fontSize: 12.5, color: A.meta, marginTop: 14 }}>
