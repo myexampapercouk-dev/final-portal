@@ -191,6 +191,7 @@ export default function ClassDetail() {
 
   if (!cls) return <TeacherShell><div style={{ color: T.meta }}>Loading...</div></TeacherShell>;
 
+  const notStarted = new Date(cls.timing).getTime() > Date.now();
   const presentStudents = registrations.filter((r) => attendanceDraft[r.child_id] && r.registration_id);
   const filteredRoster = registrations.filter((r) =>
     r.child_name.toLowerCase().includes(search.toLowerCase())
@@ -551,10 +552,16 @@ export default function ClassDetail() {
             </div>
           )}
 
+          {notStarted && cls.feedback_status !== 'approved' && (
+            <div style={{ marginTop: 14, fontSize: 13, padding: '10px 14px', borderRadius: 8, background: T.goldSoft, color: '#7A5B00' }}>
+              You can complete this class once it starts: {new Date(cls.timing).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} (UK).
+            </div>
+          )}
+
           <div style={styles.footerBar}>
             <button style={btn('secondary')} onClick={() => setReviewing(false)}>Back to edit</button>
             {cls.feedback_status !== 'approved' && (
-              <button style={btn('gold')} disabled={submitting} onClick={submitAndNotify}>
+              <button style={{ ...btn('gold'), ...(notStarted ? { opacity: 0.5, cursor: 'not-allowed' } : {}) }} disabled={submitting || notStarted} onClick={submitAndNotify}>
                 {submitting ? 'Completing...' : cls.feedback_status === 'pending' ? 'Re-submit for approval' : 'Complete class'}
               </button>
             )}

@@ -8,6 +8,9 @@ const { startApprovalClock } = require('../utils/feedbackReminders');
 
 const router = express.Router();
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+// A class can be completed (and so billed) only once it has started
+const notStartedYet = (cls) => new Date(cls.timing).getTime() > Date.now();
+const NOT_STARTED = 'This class has not started yet, so it cannot be completed';
 
 async function assertChildOwnership(childId, parentId) {
   const [rows] = await pool.query('SELECT * FROM children WHERE id = ? AND parent_id = ?', [childId, parentId]);
@@ -243,6 +246,7 @@ router.post('/class/:classId/complete', requireAuth, requireRole('teacher'), asy
     req.params.classId, req.user.id
   ]);
   if (!cls.length) return res.status(403).json({ error: 'Not your class' });
+  if (notStartedYet(cls[0])) return res.status(400).json({ error: NOT_STARTED });
 
   await pool.query('UPDATE classes SET status = \'completed\' WHERE id = ?', [req.params.classId]);
   // All non-cancelled registrations for this class flip to "attended" for the parent-facing tab
@@ -314,6 +318,7 @@ router.post('/class/:classId/submit-feedback', requireAuth, requireRole('teacher
     req.params.classId, req.user.id
   ]);
   if (!cls.length) return res.status(403).json({ error: 'Not your class' });
+  if (notStartedYet(cls[0])) return res.status(400).json({ error: NOT_STARTED });
   if (cls[0].feedback_status === 'approved') {
     return res.status(400).json({ error: 'This class has already been approved' });
   }
