@@ -303,4 +303,34 @@ async function sendAdminCreatedEmail(toEmail, { name, addedBy, setPasswordLink }
     }
 }
 
-module.exports = { sendAdminCreatedEmail, sendTeacherCreatedEmail, sendFeedbackApprovalEmail, sendOtpEmail, sendPasswordResetEmail, sendParentCreatedEmail, sendChildLinkedEmail, sendClassCompletedEmail, sendFeedbackReadyEmail, smtpConfigured };
+// Sent when a parent signs themselves up. It never contains their password.
+async function sendParentWelcomeEmail(toEmail, { name }) {
+    const portalUrl = process.env.PORTAL_URL || 'https://portal.myexampapers.co.uk';
+    const link = `${portalUrl}/login`;
+
+    if (!transporter) {
+        console.log(`[DEV - no SMTP configured] Parent welcome email for ${toEmail}`);
+        return { delivered: false };
+    }
+
+    try {
+        await transporter.sendMail({
+            from: process.env.SMTP_FROM || process.env.SMTP_USER,
+            to: toEmail,
+            subject: 'Welcome to MyExamPapers',
+            text: `Hi ${name},\n\nYour parent account is ready. Sign in with ${toEmail} and the password you chose: ${link}\n\nNext: add your child, then register them for classes.\n\nIf you did not create this account, reply to this email.`,
+            html: layout({
+                preheader: 'Your parent account is ready - add your child to get started',
+                icon: '&#127881;', pillHtml: pill('Account created', '#E6F4EA', '#1E7B3A'),
+                title: 'Welcome to MyExamPapers',
+                bodyHtml: p(`Hi ${escapeHtml(name)},`) + p('Your parent account is ready. Add your child, then register them for classes.') + detailsCard([['Username', escapeHtml(toEmail)], ['Password', 'The one you chose when signing up']]) + button('Sign in to the portal', link) + note('If you did not create this account, reply to this email and we will remove it.')
+            })
+        });
+        return { delivered: true };
+    } catch (err) {
+        console.error('[PARENT WELCOME EMAIL FAILED]', err.code || '', err.message);
+        return { delivered: false };
+    }
+}
+
+module.exports = { sendParentWelcomeEmail, sendAdminCreatedEmail, sendTeacherCreatedEmail, sendFeedbackApprovalEmail, sendOtpEmail, sendPasswordResetEmail, sendParentCreatedEmail, sendChildLinkedEmail, sendClassCompletedEmail, sendFeedbackReadyEmail, smtpConfigured };

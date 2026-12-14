@@ -4,7 +4,7 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const pool = require('../config/db');
 const { requireAuth, requireRole } = require('../middleware/auth');
-const { sendOtpEmail, sendPasswordResetEmail, sendTeacherCreatedEmail, sendAdminCreatedEmail } = require('../utils/mailer');
+const { sendOtpEmail, sendPasswordResetEmail, sendTeacherCreatedEmail, sendAdminCreatedEmail, sendParentWelcomeEmail } = require('../utils/mailer');
 const { resetKey, createPasswordLink } = require('../utils/passwordLinks');
 require('dotenv').config();
 
@@ -106,8 +106,10 @@ router.post('/parent/register', async (req, res) => {
     );
     const user = { id: result.insertId, role: 'parent', name, email };
     res.status(201).json({ token: signToken(user), user });
+    // Welcome email, sent after the response so a slow mail server never delays the sign-up
+    sendParentWelcomeEmail(email, { name }).catch((e) => console.error('[PARENT WELCOME FAILED]', e.message));
   } catch (err) {
-    res.status(500).json({ error: 'Registration failed', details: err.message });
+    if (!res.headersSent) res.status(500).json({ error: 'Registration failed', details: err.message });
   }
 });
 
