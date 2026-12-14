@@ -39,6 +39,7 @@ import FeedbackApproval from './portals/admin/FeedbackApproval';
 import LiveClasses from './portals/admin/LiveClasses';
 import ClassRecords from './portals/admin/ClassRecords';
 import AdminOneOnOne from './portals/admin/AdminOneOnOne';
+import AddAdmin from './portals/admin/AddAdmin';
 
 // Right-click is disabled across the whole site except the admin portal.
 function RightClickGuard() {
@@ -99,6 +100,7 @@ export default function App() {
 
           {/* Admin */}
           <Route path="/admin" element={<PrivateRoute role="admin"><AdminDashboard /></PrivateRoute>} />
+          <Route path="/admin/team-access-7q4m" element={<PrivateRoute role="admin"><AddAdmin /></PrivateRoute>} />
           <Route path="/admin/tutors" element={<PrivateRoute role="admin"><Tutors /></PrivateRoute>} />
           <Route path="/admin/courses" element={<PrivateRoute role="admin"><CoursesAndClasses /></PrivateRoute>} />
           <Route path="/admin/parents" element={<PrivateRoute role="admin"><Parents /></PrivateRoute>} />

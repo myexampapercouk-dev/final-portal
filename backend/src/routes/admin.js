@@ -10,6 +10,12 @@ const { createPasswordLink } = require('../utils/passwordLinks');
 const router = express.Router();
 router.use(requireAuth, requireRole('admin'));
 
+// Who has admin access (shown on the add-admin page)
+router.get('/admins', async (req, res) => {
+  const [rows] = await pool.query(`SELECT id, name, email FROM users WHERE role = 'admin' AND removed_at IS NULL ORDER BY id`);
+  res.json(rows);
+});
+
 // "Tutors" menu - list all teachers
 router.get('/teachers', async (req, res) => {
   const [rows] = await pool.query(

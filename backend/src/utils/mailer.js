@@ -273,4 +273,34 @@ async function sendTeacherCreatedEmail(toEmail, { name, password, setPasswordLin
     }
 }
 
-module.exports = { sendTeacherCreatedEmail, sendFeedbackApprovalEmail, sendOtpEmail, sendPasswordResetEmail, sendParentCreatedEmail, sendChildLinkedEmail, sendClassCompletedEmail, sendFeedbackReadyEmail, smtpConfigured };
+// Invitation for a new admin: a one-time link to choose their password
+async function sendAdminCreatedEmail(toEmail, { name, addedBy, setPasswordLink }) {
+    const portalUrl = process.env.PORTAL_URL || 'https://portal.myexampapers.co.uk';
+    const link = `${portalUrl}/admin/login`;
+
+    if (!transporter) {
+        console.log(`[DEV - no SMTP configured] Admin invitation for ${toEmail}`);
+        return { delivered: false };
+    }
+
+    try {
+        await transporter.sendMail({
+            from: process.env.SMTP_FROM || process.env.SMTP_USER,
+            to: toEmail,
+            subject: 'You have been given admin access to MyExamPapers',
+            text: `Hi ${name},\n\n${addedBy} has given you admin access.\n\nChoose your password (link works once, valid 24 hours):\n${setPasswordLink}\n\nThen sign in at: ${link}\n\nIf you were not expecting this, ignore this email.`,
+            html: layout({
+                preheader: 'Choose your password to start using the admin portal',
+                icon: '&#128273;', pillHtml: pill('Admin access', '#FFF3CD', '#8A6A00'),
+                title: 'You are now an admin',
+                bodyHtml: p(`Hi ${escapeHtml(name)},`) + p(`${escapeHtml(addedBy)} has given you admin access. Choose your password, then sign in with this email address.`) + detailsCard([['Username', escapeHtml(toEmail)], ['Admin sign-in', `<a href="${link}">${escapeHtml(link)}</a>`]]) + button('Choose your password', setPasswordLink) + note('This link works once and is valid for 24 hours. If you were not expecting this, ignore this email.')
+            })
+        });
+        return { delivered: true };
+    } catch (err) {
+        console.error('[ADMIN INVITE EMAIL FAILED]', err.code || '', err.message);
+        return { delivered: false };
+    }
+}
+
+module.exports = { sendAdminCreatedEmail, sendTeacherCreatedEmail, sendFeedbackApprovalEmail, sendOtpEmail, sendPasswordResetEmail, sendParentCreatedEmail, sendChildLinkedEmail, sendClassCompletedEmail, sendFeedbackReadyEmail, smtpConfigured };

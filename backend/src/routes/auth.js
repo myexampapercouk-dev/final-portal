@@ -4,7 +4,7 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const pool = require('../config/db');
 const { requireAuth, requireRole } = require('../middleware/auth');
-const { sendOtpEmail, sendPasswordResetEmail, sendTeacherCreatedEmail } = require('../utils/mailer');
+const { sendOtpEmail, sendPasswordResetEmail, sendTeacherCreatedEmail, sendAdminCreatedEmail } = require('../utils/mailer');
 const { resetKey, createPasswordLink } = require('../utils/passwordLinks');
 require('dotenv').config();
 
@@ -227,6 +227,37 @@ router.post('/admin/create-teacher', requireAuth, requireRole('admin'), async (r
 
 
 // ---------------------------------------------------------------
+// An admin adds another admin (the page is not linked in any menu). No password is typed: the
+// new admin chooses it from an emailed link that works once, within 24 hours.
+// ---------------------------------------------------------------
+router.post('/admin/create-admin', requireAuth, requireRole('admin'), async (req, res) => {
+  try {
+    const name = String(req.body.name || '').trim();
+    const email = String(req.body.email || '').trim().toLowerCase();
+    if (!name || !email) return res.status(400).json({ error: 'Name and email are required' });
+    const [existing] = await pool.query('SELECT id, role FROM users WHERE LOWER(email) = ?', [email]);
+    if (existing.length) return res.status(409).json({ error: `That email already has a ${existing[0].role} account. Use a different email.` });
+
+    const hash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+    const [result] = await pool.query(
+      'INSERT INTO users (role, name, email, password_hash) VALUES (?,?,?,?)',
+      ['admin', name, email, hash]
+    );
+    const setPasswordLink = await createPasswordLink(result.insertId, 24 * 60 * 60 * 1000, { admin: true });
+    const emailSent = (await sendAdminCreatedEmail(email, { name, addedBy: req.user.name, setPasswordLink })).delivered;
+    // If the email did not go out, the account is useless without a link, so remove it again
+    if (!emailSent) {
+      await pool.query('DELETE FROM users WHERE id = ?', [result.insertId]);
+      return res.status(502).json({ error: 'The invitation email could not be sent, so no account was created' });
+    }
+    res.status(201).json({ id: result.insertId, name, email });
+  } catch (err) {
+    console.error('[CREATE ADMIN]', err.message);
+    res.status(500).json({ error: 'Could not create the admin' });
+  }
+});
+
+// ---------------------------------------------------------------
 // FORGOT / RESET PASSWORD (parents and teachers only - admin accounts are
 // never reset through the public site).
 // The reset link carries a random token. Only a fingerprint of it is stored
@@ -280,13 +311,13 @@ router.post('/reset-password', async (req, res) => {
 
     // Single use: remove it first so the same link can never be replayed
     await pool.query('DELETE FROM system_meta WHERE k = ?', [key]);
-    const { uid, exp } = JSON.parse(rows[0].v);
+    const { uid, exp, adm } = JSON.parse(rows[0].v);
     if (Date.now() > exp) return res.status(400).json(expired);
 
     const hash = await bcrypt.hash(String(password), 10);
     const [result] = await pool.query(
-      "UPDATE users SET password_hash = ? WHERE id = ? AND role IN ('parent','teacher')",
-      [hash, uid]
+      "UPDATE users SET password_hash = ? WHERE id = ? AND (role IN ('parent','teacher') OR (role = 'admin' AND ? = 1))",
+      [hash, uid, adm ? 1 : 0]
     );
     if (!result.affectedRows) return res.status(400).json(expired);
     res.json({ success: true });
