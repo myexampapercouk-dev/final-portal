@@ -258,12 +258,12 @@ async function sendTeacherCreatedEmail(toEmail, { name, password, setPasswordLin
             from: process.env.SMTP_FROM || process.env.SMTP_USER,
             to: toEmail,
             subject: 'Your MyExamPapers teacher account is ready',
-            text: `Hi ${name},\n\nA teacher account has been created for you.\n\nUsername: ${toEmail}\nTemporary password: ${password}\n\nSign in: ${link}\nOr choose your own password (link valid for 7 days): ${setPasswordLink}`,
+            text: `Hi ${name},\n\nA teacher account has been created for you.\n\nUsername: ${toEmail}${password ? `\nTemporary password: ${password}` : ''}\n\nSign in: ${link}\nChoose your own password (link valid for 7 days): ${setPasswordLink}`,
             html: layout({
                 preheader: 'Your login details and a link to choose your own password',
                 icon: '&#127891;', pillHtml: pill('Teacher account', '#E6F4EA', '#1E7B3A'),
                 title: 'Welcome to MyExamPapers',
-                bodyHtml: p(`Hi ${escapeHtml(name)},`) + p('A teacher account has been created for you.') + detailsCard([['Username', escapeHtml(toEmail)], ['Temporary password', `<span style="font-family:Consolas,'Courier New',monospace">${escapeHtml(password)}</span>`]]) + button('Create your own password', setPasswordLink) + note(`This link works once and is valid for 7 days. You can also <a href="${link}">sign in</a> with the temporary password.`)
+                bodyHtml: p(`Hi ${escapeHtml(name)},`) + p('A teacher account has been created for you.') + detailsCard([['Username', escapeHtml(toEmail)], ...(password ? [['Temporary password', `<span style="font-family:Consolas,'Courier New',monospace">${escapeHtml(password)}</span>`]] : [])]) + button('Create your own password', setPasswordLink) + note(password ? `This link works once and is valid for 7 days. You can also <a href="${link}">sign in</a> with the temporary password.` : `This link works once and is valid for 7 days. After choosing your password, <a href="${link}">sign in here</a>.`)
             })
         });
         return { delivered: true };

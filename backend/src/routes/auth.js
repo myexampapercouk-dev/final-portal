@@ -200,13 +200,14 @@ router.post('/login/verify-otp', async (req, res) => {
 router.post('/admin/create-teacher', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     const { name, email, phone, password } = req.body;
-    if (!name || !email || !password) {
-      return res.status(400).json({ error: 'name, email and password are required' });
+    if (!name || !email) {
+      return res.status(400).json({ error: 'name and email are required' });
     }
     const [existing] = await pool.query('SELECT id FROM users WHERE email = ?', [email]);
     if (existing.length) return res.status(409).json({ error: 'Email already registered' });
 
-    const hash = await bcrypt.hash(password, 10);
+    // With no temporary password, the teacher sets their own from the emailed link
+    const hash = await bcrypt.hash(password || crypto.randomBytes(32).toString('hex'), 10);
     const [result] = await pool.query(
       'INSERT INTO users (role, name, email, phone, password_hash) VALUES (?,?,?,?,?)',
       ['teacher', name, email, phone || null, hash]

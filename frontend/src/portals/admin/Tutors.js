@@ -69,8 +69,8 @@ export default function Tutors() {
           <input required type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} style={inputStyle} />
           <label style={labelStyle}>Phone</label>
           <input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} style={inputStyle} />
-          <label style={labelStyle}>Temporary Password</label>
-          <input required type="password" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} style={inputStyle} />
+          <label style={labelStyle}>Temporary Password (optional - the teacher can set their own from the email)</label>
+          <input type="password" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} style={inputStyle} />
           {error && <div style={{ color: A.red, fontSize: 12.5, background: A.redWash, padding: '8px 12px', borderRadius: 8, marginTop: 8 }}>{error}</div>}
           <button style={{ ...btn('gold'), marginTop: 12 }} type="submit">Create Teacher Account</button>
         </form>
