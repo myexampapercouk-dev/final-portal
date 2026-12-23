@@ -3,7 +3,7 @@ import api from '../../api/axios';
 import TeacherShell from './TeacherShell';
 import { T, cardStyle, btn } from './theme';
 
-const TABS = ['Upcoming', 'To complete', 'Completed'];
+const TABS = ['Upcoming', 'To complete', 'Completed', 'Cancelled'];
 const isOver = (s) => new Date(s.end_timing || s.timing).getTime() < Date.now();
 
 // Teachers only view their 1:1 sessions here - admin schedules and cancels them.
@@ -30,6 +30,7 @@ export default function TeacherOneOnOne() {
   const upcoming = useMemo(() => sessions.filter((s) => s.status === 'upcoming' && !isOver(s)), [sessions]);
   const overdue = useMemo(() => sessions.filter((s) => s.status === 'upcoming' && isOver(s)), [sessions]);
   const completed = useMemo(() => sessions.filter((s) => s.status === 'completed'), [sessions]);
+  const cancelled = useMemo(() => sessions.filter((s) => s.status === 'cancelled'), [sessions]);
 
   return (
     <TeacherShell>
@@ -50,6 +51,7 @@ export default function TeacherOneOnOne() {
               }}
             >
               {t}
+              {t === 'Cancelled' && cancelled.length > 0 ? ` (${cancelled.length})` : ''}
               {t === 'Upcoming' && upcoming.length > 0 ? ` (${upcoming.length})` : ''}
               {t === 'To complete' && overdue.length > 0 ? ` (${overdue.length})` : ''}
               {t === 'Completed' && completed.length > 0 ? ` (${completed.length})` : ''}
@@ -57,7 +59,7 @@ export default function TeacherOneOnOne() {
           ))}
         </div>
 
-        {tab !== 'Completed' && (
+        {(tab === 'Upcoming' || tab === 'To complete') && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {(tab === 'Upcoming' ? upcoming : overdue).length === 0 && <p style={{ color: T.meta }}>{tab === 'Upcoming' ? 'No upcoming 1:1 sessions.' : 'Nothing waiting to be marked complete.'}</p>}
             {(tab === 'Upcoming' ? upcoming : overdue).map((s) => (
@@ -68,6 +70,18 @@ export default function TeacherOneOnOne() {
                   {s.notes && <div style={{ fontSize: 12.5, color: '#334155', marginTop: 4 }}>{s.notes}</div>}
                 </div>
                 <button style={btn('secondary')} onClick={() => completeSession(s.id)}>Mark complete</button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === 'Cancelled' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {cancelled.length === 0 && <p style={{ color: T.meta }}>No cancelled 1:1 sessions.</p>}
+            {cancelled.map((s) => (
+              <div key={s.id} style={{ ...cardStyle, opacity: 0.8 }}>
+                <strong style={{ color: T.navy }}>{s.child_name}</strong> — {s.topic || 'Session'}
+                <div style={{ fontSize: 12, color: T.meta }}>{new Date(s.timing).toLocaleString()} · cancelled</div>
               </div>
             ))}
           </div>

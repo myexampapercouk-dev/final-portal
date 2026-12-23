@@ -11,6 +11,11 @@ function ensureUserSchema() {
          WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'removed_at'`
       );
       if (!cols.length) await pool.query('ALTER TABLE users ADD COLUMN removed_at DATETIME NULL');
+      const [kidCols] = await pool.query(
+        `SELECT COLUMN_NAME FROM information_schema.columns
+         WHERE table_schema = DATABASE() AND table_name = 'children' AND column_name = 'removed_at'`
+      );
+      if (!kidCols.length) await pool.query('ALTER TABLE children ADD COLUMN removed_at DATETIME NULL');
     })().catch((e) => { ready = null; console.error('[USER SCHEMA]', e.message); throw e; });
   }
   return ready;

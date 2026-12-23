@@ -13,7 +13,7 @@ const notStartedYet = (cls) => new Date(cls.timing).getTime() > Date.now();
 const NOT_STARTED = 'This class has not started yet, so it cannot be completed';
 
 async function assertChildOwnership(childId, parentId) {
-  const [rows] = await pool.query('SELECT * FROM children WHERE id = ? AND parent_id = ?', [childId, parentId]);
+  const [rows] = await pool.query('SELECT * FROM children WHERE id = ? AND parent_id = ? AND removed_at IS NULL', [childId, parentId]);
   return rows[0] || null;
 }
 
@@ -161,7 +161,7 @@ router.get('/class/:classId', requireAuth, requireRole('teacher', 'admin'), asyn
        ON cr.child_id = ch.id AND cr.class_id = ? AND cr.status != 'cancelled'
      WHERE ch.category IN (
        SELECT category FROM class_categories WHERE class_id = ?
-     )
+     ) AND (ch.removed_at IS NULL OR cr.id IS NOT NULL)
      ORDER BY ch.name`,
     [req.params.classId, req.params.classId]
   );
@@ -183,6 +183,7 @@ router.post('/class/:classId/attendance', requireAuth, requireRole('teacher'), a
   ]);
   if (!cls.length) return res.status(403).json({ error: 'Not your class' });
 
+  if (cls[0].feedback_status !== 'none') return res.status(400).json({ error: 'This class has been completed, so the register can no longer be changed' });
   const { attendance } = req.body; // array
   for (const entry of attendance) {
     if (entry.registration_id) {
@@ -217,6 +218,8 @@ router.post('/:registrationId/feedback', requireAuth, requireRole('teacher'), as
   const reg = rows[0];
   if (reg.teacher_id !== req.user.id) return res.status(403).json({ error: 'Not your class' });
   if (!reg.present) return res.status(400).json({ error: 'Can only give feedback to students marked present' });
+  const [lock] = await pool.query('SELECT feedback_status FROM classes WHERE id = ?', [reg.class_id]);
+  if (lock[0].feedback_status !== 'none') return res.status(400).json({ error: 'This class has been completed, so remarks can no longer be added. Ask admin to change them.' });
 
   const [result] = await pool.query(
     'INSERT INTO feedback (registration_id, subject, teacher_id, content) VALUES (?,?,?,?)',
@@ -275,8 +278,8 @@ router.put('/feedback/:id', requireAuth, requireRole('teacher'), async (req, res
   );
   if (!rows.length) return res.status(404).json({ error: 'Feedback not found' });
   if (rows[0].teacher_id !== req.user.id) return res.status(403).json({ error: 'Not your feedback' });
-  if (rows[0].feedback_status === 'approved') {
-    return res.status(400).json({ error: 'This feedback has been approved and is live - ask admin to change it' });
+  if (rows[0].feedback_status !== 'none') {
+    return res.status(400).json({ error: 'This class has been completed, so remarks can no longer be edited - ask admin to change them' });
   }
   await pool.query('UPDATE feedback SET content = ? WHERE id = ?', [content.trim(), req.params.id]);
   res.json({ success: true });
@@ -319,8 +322,8 @@ router.post('/class/:classId/submit-feedback', requireAuth, requireRole('teacher
   ]);
   if (!cls.length) return res.status(403).json({ error: 'Not your class' });
   if (notStartedYet(cls[0])) return res.status(400).json({ error: NOT_STARTED });
-  if (cls[0].feedback_status === 'approved') {
-    return res.status(400).json({ error: 'This class has already been approved' });
+  if (cls[0].feedback_status !== 'none') {
+    return res.status(400).json({ error: 'This class has already been completed' });
   }
 
   const [present] = await pool.query(

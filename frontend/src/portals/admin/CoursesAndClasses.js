@@ -80,6 +80,9 @@ export default function CoursesAndClasses() {
     setError('');
     if (!homeworkFile) { setError('Please attach the homework PDF for this class'); return; }
     if (!classForm.categories.length) { setError('Choose at least one category'); return; }
+    const startUtc = new Date(ukInputToServer(classForm.timing).replace(' ', 'T') + 'Z');
+    if (classForm.end_timing && new Date(ukInputToServer(classForm.end_timing).replace(' ', 'T') + 'Z') <= startUtc) { setError('The end time must be after the start time'); return; }
+    if (startUtc.getTime() < Date.now() && !window.confirm('This start time is in the past. Add the class anyway?')) return;
     setBusy(true);
     try {
       const fd = new FormData();
@@ -109,8 +112,9 @@ export default function CoursesAndClasses() {
 
   async function saveEdit(e) {
     e.preventDefault();
-    setBusy(true);
     setError('');
+    if (editing.end_timing && new Date(ukInputToServer(editing.end_timing).replace(' ', 'T') + 'Z') <= new Date(ukInputToServer(editing.timing).replace(' ', 'T') + 'Z')) { setError('The end time must be after the start time'); return; }
+    setBusy(true);
     try {
       const { id, ...body } = editing;
       await api.put(`/classes/${id}`, { ...body, timing: ukInputToServer(body.timing), end_timing: ukInputToServer(body.end_timing) });

@@ -54,6 +54,9 @@ router.post('/', requireAuth, requireRole('admin'), (req, res, next) => {
     let categories = req.body.categories || [];
     if (!Array.isArray(categories)) categories = [categories];
 
+    if (end_timing && new Date(String(end_timing).replace(' ', 'T') + 'Z') <= new Date(String(timing).replace(' ', 'T') + 'Z')) {
+      return res.status(400).json({ error: 'The end time must be after the start time' });
+    }
     if (!course_id || !title || !teacher_id || !timing || !categories.length) {
       return res.status(400).json({
         error: 'course_id, title, teacher_id, timing and at least one category are required'
@@ -126,18 +129,22 @@ router.get('/', requireAuth, async (req, res) => {
        ORDER BY c.timing DESC`
     );
   } else if (req.user.role === 'teacher') {
+    // Every teacher can see every class. Only the teacher of a class can open and run it.
     [rows] = await pool.query(
-      `SELECT c.*, co.name AS course_name
+      `SELECT c.*, co.name AS course_name, IF(u.removed_at IS NULL, u.name, NULL) AS teacher_name, (c.teacher_id = ?) AS mine
        FROM classes c
        JOIN courses co ON co.id = c.course_id
-       WHERE c.teacher_id = ?
+       LEFT JOIN users u ON u.id = c.teacher_id
        ORDER BY c.timing ASC`,
       [req.user.id]
     );
+    rows = rows.map((r) => ({ ...r, mine: !!r.mine }));
   } else {
     return res.status(403).json({ error: 'Use /classes/available for parent view' });
   }
-  res.json(await attachExtras(rows));
+  const withExtras = await attachExtras(rows);
+  // Materials are only for the class's own teacher (and admin)
+  res.json(req.user.role === 'teacher' ? withExtras.map((c) => (c.mine ? c : { ...c, materials: [] })) : withExtras);
 });
 
 // ---------------------------------------------------------------
@@ -148,7 +155,7 @@ router.get('/available', requireAuth, requireRole('parent'), async (req, res) =>
   const { child_id } = req.query;
   if (!child_id) return res.status(400).json({ error: 'child_id is required' });
 
-  const [childRows] = await pool.query('SELECT * FROM children WHERE id = ? AND parent_id = ?', [
+  const [childRows] = await pool.query('SELECT * FROM children WHERE id = ? AND parent_id = ? AND removed_at IS NULL', [
     child_id, req.user.id
   ]);
   if (!childRows.length) return res.status(404).json({ error: 'Child not found' });
@@ -197,6 +204,10 @@ router.put('/:id', requireAuth, requireRole('admin'), async (req, res) => {
   const [existing] = await pool.query('SELECT * FROM classes WHERE id = ?', [req.params.id]);
   if (!existing.length) return res.status(404).json({ error: 'Class not found' });
   const { categories } = req.body;
+  const newStart = timing ?? existing[0].timing;
+  const newEnd = end_timing === undefined ? existing[0].end_timing : end_timing;
+  const asDate = (v) => (v instanceof Date ? v : new Date(String(v).replace(' ', 'T') + 'Z'));
+  if (newEnd && asDate(newEnd) <= asDate(newStart)) return res.status(400).json({ error: 'The end time must be after the start time' });
   if (categories !== undefined && (!Array.isArray(categories) || !categories.length)) {
     return res.status(400).json({ error: 'Choose at least one category' });
   }

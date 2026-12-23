@@ -32,6 +32,7 @@ export default function ParentDashboard() {
   const [mockExams, setMockExams] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [showAddChild, setShowAddChild] = useState(false);
+  const [openFeedback, setOpenFeedback] = useState(null); // feedback card shown in full
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -161,12 +162,13 @@ export default function ParentDashboard() {
               <div style={{ fontFamily: P.headlineFont, fontSize: 18, color: P.navy, marginBottom: 8 }}>Latest Teacher Feedback</div>
               <Scroller>
                 {childFeedback.map((f) => (
-                  <ScrollCard key={f.id} accent={P.green}>
+                  <ScrollCard key={f.id} accent={P.green} onClick={() => setOpenFeedback((cur) => (cur === f.id ? null : f.id))}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'center' }}>
                       <StudentTag name={f.child_name} />
                       {f.subject && <span style={{ fontSize: 10.5, fontWeight: 700, color: P.meta, textTransform: 'uppercase', letterSpacing: '.05em' }}>{f.subject}</span>}
                     </div>
-                    <div style={{ fontSize: 12.5, color: P.navy, margin: '8px 0', display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{f.content}</div>
+                    <div style={openFeedback === f.id ? { fontSize: 12.5, color: P.navy, margin: '8px 0', whiteSpace: 'pre-wrap' } : { fontSize: 12.5, color: P.navy, margin: '8px 0', display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{f.content}</div>
+                    <div style={{ fontSize: 11.5, color: P.gold, fontWeight: 700, marginBottom: 4 }}>{openFeedback === f.id ? 'Show less' : 'Read in full'}</div>
                     <div style={{ fontSize: 11.5, color: P.meta }}>
                       {f.class_title} · {new Date(f.timing).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
                     </div>

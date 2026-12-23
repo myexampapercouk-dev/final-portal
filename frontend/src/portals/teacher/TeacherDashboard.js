@@ -19,9 +19,16 @@ function matchesFilter(c, filter) {
   return c.status === 'scheduled' && !isPast; // Upcoming
 }
 
+// Your own classes open; other teachers' classes are shown but cannot be opened
+function Wrap({ mine, id, children }) {
+  if (mine) return <Link to={`/teacher/class/${id}`} style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}>{children}</Link>;
+  return <div style={{ opacity: 0.85 }}>{children}</div>;
+}
+
 export default function TeacherDashboard() {
   const [classes, setClasses] = useState([]);
   const [filter, setFilter] = useState('Upcoming');
+  const [scope, setScope] = useState('mine'); // 'mine' | 'all'
 
   useEffect(() => { load(); }, []);
 
@@ -30,7 +37,7 @@ export default function TeacherDashboard() {
     setClasses(data);
   }
 
-  const filtered = useMemo(() => classes.filter((c) => matchesFilter(c, filter)), [classes, filter]);
+  const filtered = useMemo(() => classes.filter((c) => matchesFilter(c, filter) && (scope === 'all' || c.mine)), [classes, filter, scope]);
 
   return (
     <TeacherShell>
@@ -51,12 +58,18 @@ export default function TeacherDashboard() {
             </button>
           ))}
         </div>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 18, flexWrap: 'wrap', alignItems: 'center' }}>
+          {[['mine', 'My classes'], ['all', 'All classes']].map(([k, label]) => (
+            <button key={k} onClick={() => setScope(k)} style={{ padding: '6px 14px', borderRadius: 999, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', border: `1.5px solid ${scope === k ? T.gold : T.line}`, background: scope === k ? T.goldSoft : '#fff', color: T.navy }}>{label}</button>
+          ))}
+          {scope === 'all' && <span style={{ fontSize: 12, color: T.meta }}>Classes taught by other teachers are view only.</span>}
+        </div>
         {filtered.length === 0 && <p style={{ color: T.meta }}>No {filter.toLowerCase()} classes.</p>}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {filtered.map((c) => {
             const status = STATUS_STYLE[c.status] || STATUS_STYLE.scheduled;
             return (
-              <Link key={c.id} to={`/teacher/class/${c.id}`} style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}>
+              <Wrap key={c.id} mine={c.mine} id={c.id}>
                 <div style={{ ...cardStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                     <div style={{
@@ -68,7 +81,7 @@ export default function TeacherDashboard() {
                     <div>
                       <div style={{ fontWeight: 600, fontSize: 15, color: T.navy }}>{c.title}</div>
                       <div style={{ fontSize: 12.5, color: T.meta, marginTop: 2 }}>
-                        {c.course_name} · {new Date(c.timing).toLocaleString()}
+                        {c.course_name} · {new Date(c.timing).toLocaleString()}{!c.mine && ` · taught by ${c.teacher_name || 'no teacher yet'} (view only)`}
                       </div>
                       <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         {c.categories?.map((cat) => (
@@ -84,7 +97,7 @@ export default function TeacherDashboard() {
                     {status.label}
                   </span>
                 </div>
-              </Link>
+              </Wrap>
             );
           })}
         </div>

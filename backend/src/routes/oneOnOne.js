@@ -6,10 +6,22 @@ const { notifyUser } = require('../utils/notifications');
 const router = express.Router();
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 
+// Times arrive as UTC "YYYY-MM-DD HH:mm:ss". A session cannot be in the past and cannot end before it starts.
+const asUtc = (v) => new Date(String(v).replace(' ', 'T').replace(/Z?$/, 'Z'));
+function timeError(timing, end) {
+  const start = asUtc(timing);
+  if (Number.isNaN(start.getTime())) return 'Enter a valid start time';
+  if (start.getTime() < Date.now()) return 'The session cannot be scheduled in the past';
+  if (end && asUtc(end) <= start) return 'The end time must be after the start time';
+  return null;
+}
+
 // ADMIN: schedule a 1:1 class for a child with a chosen teacher (teachers can only view them)
 router.post('/', requireAuth, requireRole('admin'), async (req, res) => {
   const { child_id, teacher_id, topic, timing, end_timing, notes } = req.body;
   if (!child_id || !teacher_id || !timing) return res.status(400).json({ error: 'child, teacher and start time are required' });
+  const bad = timeError(timing, end_timing);
+  if (bad) return res.status(400).json({ error: bad });
   const [teacher] = await pool.query(`SELECT id FROM users WHERE id = ? AND role = 'teacher' AND removed_at IS NULL`, [teacher_id]);
   if (!teacher.length) return res.status(404).json({ error: 'Teacher not found' });
   const [child] = await pool.query('SELECT id, name, parent_id FROM children WHERE id = ?', [child_id]);
@@ -30,6 +42,39 @@ router.post('/', requireAuth, requireRole('admin'), async (req, res) => {
   }
   const [row] = await pool.query('SELECT * FROM one_on_one_classes WHERE id = ?', [result.insertId]);
   res.status(201).json(row[0]);
+});
+
+// ADMIN: change a 1:1 session's time, topic, notes or teacher. The parent is told.
+router.put('/:id', requireAuth, requireRole('admin'), async (req, res) => {
+  const [rows] = await pool.query(
+    `SELECT o.*, ch.parent_id, ch.name AS child_name FROM one_on_one_classes o JOIN children ch ON ch.id = o.child_id WHERE o.id = ?`,
+    [req.params.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Session not found' });
+  const cur = rows[0];
+  if (cur.status !== 'upcoming') return res.status(400).json({ error: 'Only an upcoming session can be changed' });
+  const timing = req.body.timing || cur.timing;
+  const end = req.body.end_timing === undefined ? cur.end_timing : (req.body.end_timing || null);
+  const bad = timeError(timing instanceof Date ? timing.toISOString().slice(0, 19).replace('T', ' ') : timing, end instanceof Date ? end.toISOString().slice(0, 19).replace('T', ' ') : end);
+  if (bad) return res.status(400).json({ error: bad });
+  if (req.body.teacher_id) {
+    const [t] = await pool.query(`SELECT id FROM users WHERE id = ? AND role = 'teacher' AND removed_at IS NULL`, [req.body.teacher_id]);
+    if (!t.length) return res.status(404).json({ error: 'Teacher not found' });
+  }
+  await pool.query(
+    'UPDATE one_on_one_classes SET teacher_id = ?, topic = ?, timing = ?, end_timing = ?, notes = ? WHERE id = ?',
+    [req.body.teacher_id || cur.teacher_id, req.body.topic === undefined ? cur.topic : (req.body.topic || null), timing, end,
+     req.body.notes === undefined ? cur.notes : (req.body.notes || null), req.params.id]
+  );
+  if (cur.parent_id) {
+    await notifyUser(cur.parent_id, {
+      type: 'parent_one_on_one',
+      title: `1:1 session for ${cur.child_name} has changed`,
+      body: 'Please check the new time on the 1:1 Classes page.',
+      link: '/parent/one-on-one'
+    });
+  }
+  res.json({ success: true });
 });
 
 // ADMIN: every teacher with how many 1:1 sessions they have in each state
@@ -105,9 +150,18 @@ router.post('/:id/cancel', requireAuth, requireRole('parent', 'admin'), async (r
     return res.status(400).json({ error: 'Cancellation window has passed (must cancel 24h+ before class)' });
   }
 
-  await pool.query(`UPDATE one_on_one_classes SET status='cancelled', cancelled_at = NOW() WHERE id = ?`, [
+  await pool.query(`UPDATE one_on_one_classes SET status='cancelled', cancelled_at = UTC_TIMESTAMP() WHERE id = ?`, [
     req.params.id
   ]);
+  // Tell the parent when admin cancels (a parent who cancels already knows)
+  if (req.user.role === 'admin' && cls.parent_id) {
+    await notifyUser(cls.parent_id, {
+      type: 'parent_one_on_one',
+      title: '1:1 session cancelled',
+      body: cls.topic || 'Your 1:1 session has been cancelled by admin.',
+      link: '/parent/one-on-one'
+    });
+  }
   res.json({ success: true });
 });
 

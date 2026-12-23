@@ -66,7 +66,7 @@ const styles = {
     color: '#fff', fontSize: 10.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px'
   },
   panel: {
-    position: 'absolute', right: 0, top: 46, width: 340, maxWidth: 'calc(100vw - 24px)', background: '#fff',
+    position: 'fixed', right: 12, top: 62, width: 340, maxWidth: 'calc(100vw - 24px)', background: '#fff',
     border: `1px solid ${P.line}`, borderRadius: 14, boxShadow: '0 12px 36px rgba(22,36,61,.18)', zIndex: 120
   },
   item: { display: 'flex', alignItems: 'flex-start', gap: 8, padding: '12px 14px', borderBottom: `1px solid ${P.line}` },

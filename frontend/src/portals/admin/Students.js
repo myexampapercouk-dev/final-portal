@@ -159,7 +159,7 @@ export default function Students() {
             {shown.length === 0 && <tr><td style={{ ...tdStyle, color: A.meta }} colSpan={5}>No students match.</td></tr>}
             {shown.map((s, i) => (
               <tr key={s.id} style={{ background: i % 2 ? '#FBF9F3' : '#fff', borderBottom: `1px solid ${A.line}` }}>
-                <td style={tdStyle}><strong style={{ color: A.navy }}>{s.name}</strong></td>
+                <td style={tdStyle}><strong style={{ color: A.navy }}>{s.name}</strong>{s.removed_at && <div><span style={badge(A.cream, A.meta)}>Removed by parent</span></div>}</td>
                 <td style={tdStyle}>{s.category}</td>
                 <td style={tdStyle}>
                   {s.parent_id ? (

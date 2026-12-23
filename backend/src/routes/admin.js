@@ -78,7 +78,7 @@ router.get('/students', async (req, res) => {
   const onlyNew = req.query.filter === 'new';
   const [rows] = await pool.query(
     `SELECT ch.id, ch.name, ch.category, ch.dob, ch.parent_id, ch.created_at,
-            u.name AS parent_name, u.email AS parent_email,
+            ch.removed_at, u.name AS parent_name, u.email AS parent_email,
             t.name AS added_by_teacher
      FROM children ch
      LEFT JOIN users u ON u.id = ch.parent_id
@@ -123,6 +123,25 @@ router.put('/students/:id/parent', async (req, res) => {
     });
   }
   res.json({ success: true });
+});
+
+// Create a parent on their own (no child yet). They choose their password from an emailed link.
+router.post('/parents', async (req, res) => {
+  try {
+    const name = String(req.body.name || '').trim();
+    const email = String(req.body.email || '').trim();
+    const phone = String(req.body.phone || '').trim();
+    if (!name || !email) return res.status(400).json({ error: 'Name and email are required' });
+    const [existing] = await pool.query('SELECT id FROM users WHERE LOWER(email) = ?', [email.toLowerCase()]);
+    if (existing.length) return res.status(409).json({ error: 'Email already registered' });
+    const hash = await bcrypt.hash(require('crypto').randomBytes(32).toString('hex'), 10);
+    const [created] = await pool.query('INSERT INTO users (role, name, email, phone, password_hash) VALUES (?,?,?,?,?)', ['parent', name, email, phone || null, hash]);
+    const setPasswordLink = await createPasswordLink(created.insertId, 7 * 24 * 60 * 60 * 1000);
+    const sent = (await sendParentCreatedEmail(email, { parentName: name, children: [], setPasswordLink })).delivered;
+    res.status(201).json({ id: created.insertId, name, email, emailSent: sent });
+  } catch (err) {
+    res.status(500).json({ error: 'Could not create parent', details: err.message });
+  }
 });
 
 // Create a brand-new parent account and link the child to it in one step

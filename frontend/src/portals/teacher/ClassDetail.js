@@ -302,7 +302,7 @@ export default function ClassDetail() {
             <span style={{ fontSize: 13.5 }}>
               <strong style={{ color: T.green }}>{presentCount} present</strong> · {absentCount} absent
             </span>
-            <button style={btn('gold')} disabled={savingRegister} onClick={saveAttendance}>
+            <button style={btn('gold')} disabled={savingRegister || cls.feedback_status !== 'none'} onClick={saveAttendance}>
               {savingRegister ? 'Saving...' : <>Next {'→'}</>}
             </button>
           </div>
@@ -445,7 +445,7 @@ export default function ClassDetail() {
                           ) : (
                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
                               <span style={{ fontSize: 13, color: '#334155' }}>{f.content}</span>
-                              {cls.feedback_status !== 'approved' && (
+                              {cls.feedback_status === 'none' && (
                                 <button style={{ ...btn('secondary'), padding: '4px 10px', fontSize: 12, flexShrink: 0 }} onClick={() => setEditingFb({ id: f.id, content: f.content })}>Edit</button>
                               )}
                             </div>
@@ -505,9 +505,9 @@ export default function ClassDetail() {
           <button onClick={() => setReviewing(false)} style={styles.plainLink}>&larr; Back to feedback</button>
           <h2 style={{ fontFamily: T.headlineFont, fontSize: 24, color: T.navy, marginTop: 6 }}>Review Feedback</h2>
           <p style={{ color: T.meta, marginTop: -4 }}>Check each student's remarks, then complete the class. Admin approves the feedback before parents see it.</p>
-          {cls.feedback_status === 'pending' && (
+          {cls.feedback_status !== 'none' && cls.feedback_status !== 'approved' && (
             <div style={{ fontSize: 13, padding: '10px 14px', borderRadius: 8, background: T.goldSoft, color: '#7A5B00', marginBottom: 10 }}>
-              This class is awaiting admin approval. You can still edit remarks until it is approved.
+              This class has been completed and is awaiting admin approval. Remarks can no longer be changed here - ask admin if something needs correcting.
             </div>
           )}
           {cls.feedback_status === 'approved' && (
@@ -524,7 +524,7 @@ export default function ClassDetail() {
                     <strong style={{ color: T.navy }}>{r.child_name}</strong>
                     <div style={{ fontSize: 12, color: T.meta }}>{r.category}</div>
                   </div>
-                  <button style={btn('secondary')} onClick={() => openEditor(r.registration_id)}>Edit</button>
+                  {cls.feedback_status === 'none' && <button style={btn('secondary')} onClick={() => openEditor(r.registration_id)}>Edit</button>}
                 </div>
                 {feedbackList.filter((f) => f.registration_id === r.registration_id).length === 0 ? (
                   <p style={{ color: T.red, fontSize: 13, marginTop: 10 }}>No remarks yet</p>
@@ -552,7 +552,7 @@ export default function ClassDetail() {
             </div>
           )}
 
-          {notStarted && cls.feedback_status !== 'approved' && (
+          {notStarted && cls.feedback_status === 'none' && (
             <div style={{ marginTop: 14, fontSize: 13, padding: '10px 14px', borderRadius: 8, background: T.goldSoft, color: '#7A5B00' }}>
               You can complete this class once it starts: {new Date(cls.timing).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} (UK).
             </div>
@@ -560,9 +560,9 @@ export default function ClassDetail() {
 
           <div style={styles.footerBar}>
             <button style={btn('secondary')} onClick={() => setReviewing(false)}>Back to edit</button>
-            {cls.feedback_status !== 'approved' && (
+            {cls.feedback_status === 'none' && (
               <button style={{ ...btn('gold'), ...(notStarted ? { opacity: 0.5, cursor: 'not-allowed' } : {}) }} disabled={submitting || notStarted} onClick={submitAndNotify}>
-                {submitting ? 'Completing...' : cls.feedback_status === 'pending' ? 'Re-submit for approval' : 'Complete class'}
+                {submitting ? 'Completing...' : 'Complete class'}
               </button>
             )}
           </div>

@@ -7,6 +7,10 @@ import { P, cardStyle, btn, inputStyle, labelStyle } from './theme';
 
 const CATEGORIES = ['7+', '8+', '9+', '10+', '11+', '13+'];
 const toDateInput = (d) => (d ? String(d).slice(0, 10) : '');
+// A child must be between 3 and 19 years old
+const yearsAgo = (n) => { const d = new Date(); d.setFullYear(d.getFullYear() - n); return d.toISOString().slice(0, 10); };
+const DOB_MIN = yearsAgo(19);
+const DOB_MAX = yearsAgo(3);
 
 function ChildCard({ child, onSaved }) {
   const [form, setForm] = useState({
@@ -15,6 +19,7 @@ function ChildCard({ child, onSaved }) {
   });
   const [msg, setMsg] = useState('');
   const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const update = (k, v) => { setForm((f) => ({ ...f, [k]: v })); setMsg(''); };
 
   async function save(e) {
@@ -31,35 +36,48 @@ function ChildCard({ child, onSaved }) {
     }
   }
 
+  async function remove() {
+    if (!window.confirm(`Remove ${child.name} from your account?\n\nTheir classes, feedback and invoices stay on record. Any class they are booked on that has not happened yet will be cancelled.`)) return;
+    setRemoving(true);
+    try {
+      await api.delete(`/children/${child.id}`);
+      onSaved();
+    } catch (err) {
+      setMsg(err.response?.data?.error || 'Could not remove');
+      setRemoving(false);
+    }
+  }
+
   return (
     <form onSubmit={save} style={cardStyle}>
       <div style={{ fontFamily: P.headlineFont, fontWeight: 700, color: P.navy, fontSize: 17, marginBottom: 10 }}>{child.name}</div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
-        <div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 12 }}>
+        <div style={{ minWidth: 0 }}>
           <label style={labelStyle}>Name</label>
           <input required value={form.name} onChange={(e) => update('name', e.target.value)} style={inputStyle} />
         </div>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <label style={labelStyle}>Date of birth</label>
-          <input type="date" value={form.dob} onChange={(e) => update('dob', e.target.value)} style={inputStyle} />
+          <input type="date" min={DOB_MIN} max={DOB_MAX} value={form.dob} onChange={(e) => update('dob', e.target.value)} style={{ ...inputStyle, minWidth: 0 }} />
         </div>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <label style={labelStyle}>Category</label>
           <select value={form.category} onChange={(e) => update('category', e.target.value)} style={inputStyle}>
             {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </div>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <label style={labelStyle}>Target exam</label>
           <input value={form.target_exam} onChange={(e) => update('target_exam', e.target.value)} style={inputStyle} />
         </div>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <label style={labelStyle}>Allergies / medical notes</label>
           <input value={form.allergies} onChange={(e) => update('allergies', e.target.value)} style={inputStyle} />
         </div>
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 14 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 14, flexWrap: 'wrap' }}>
         <button type="submit" disabled={saving} style={btn('gold')}>{saving ? 'Saving...' : 'Save changes'}</button>
+        <button type="button" disabled={removing} onClick={remove} style={btn('danger')}>{removing ? 'Removing...' : 'Remove child'}</button>
         {msg && <span style={{ fontSize: 12.5, color: msg === 'Saved' ? P.green : P.red }}>{msg}</span>}
       </div>
     </form>

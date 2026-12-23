@@ -63,6 +63,7 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     sessionStorage.removeItem('due_toast_shown');
+    sessionStorage.removeItem('pending_toast_shown');
     setUser(null);
   }
 

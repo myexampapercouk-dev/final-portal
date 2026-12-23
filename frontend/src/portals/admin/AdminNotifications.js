@@ -21,7 +21,9 @@ export default function AdminNotifications() {
       setItems(data);
       if (seen.current === null) {
         seen.current = new Set(data.map((n) => n.id));
-        if (data.length) {
+        // The "N pending notifications" summary pops up once per sign-in, not on every page
+        if (data.length && !sessionStorage.getItem('pending_toast_shown')) {
+          sessionStorage.setItem('pending_toast_shown', '1');
           setToast({ title: `You have ${data.length} pending notification${data.length === 1 ? '' : 's'}`, link: null });
         }
       } else {
@@ -105,7 +107,7 @@ const styles = {
     color: '#fff', fontSize: 10.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px'
   },
   panel: {
-    position: 'absolute', right: 0, top: 46, width: 360, maxWidth: 'calc(100vw - 24px)', background: '#fff',
+    position: 'fixed', right: 12, top: 62, width: 360, maxWidth: 'calc(100vw - 24px)', background: '#fff',
     border: `1px solid ${A.line}`, borderRadius: 14, boxShadow: '0 12px 36px rgba(22,36,61,.18)', zIndex: 120
   },
   item: { display: 'flex', alignItems: 'flex-start', gap: 8, padding: '12px 14px', borderBottom: `1px solid ${A.line}` },

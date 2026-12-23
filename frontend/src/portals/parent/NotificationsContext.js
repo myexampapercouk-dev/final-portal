@@ -21,7 +21,11 @@ export function ParentNotificationsProvider({ children }) {
       setItems(data);
       if (seen.current === null) {
         seen.current = new Set(data.map((n) => n.id));
-        if (data.length) setToast({ title: `You have ${data.length} new notification${data.length === 1 ? '' : 's'}`, link: null });
+        // The summary pops up once per sign-in, not on every page
+        if (data.length && !sessionStorage.getItem('pending_toast_shown')) {
+          sessionStorage.setItem('pending_toast_shown', '1');
+          setToast({ title: `You have ${data.length} new notification${data.length === 1 ? '' : 's'}`, link: null });
+        }
       } else {
         const fresh = data.filter((n) => !seen.current.has(n.id));
         fresh.forEach((n) => seen.current.add(n.id));

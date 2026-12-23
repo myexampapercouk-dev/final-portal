@@ -23,6 +23,8 @@ router.get('/parents/:parentId/attended-classes', requireAuth, requireRole('admi
      JOIN classes c ON c.id = cr.class_id
      JOIN courses co ON co.id = c.course_id
      WHERE ch.parent_id = ? AND cr.status = 'attended' AND cr.present = 1
+       AND c.timing <= UTC_TIMESTAMP()
+       AND NOT EXISTS (SELECT 1 FROM invoice_items ii WHERE ii.child_id = cr.child_id AND ii.class_id = cr.class_id)
      ORDER BY ch.name, c.timing`,
     [req.params.parentId]
   );
@@ -55,12 +57,20 @@ router.post('/parents/:parentId/generate', requireAuth, requireRole('admin'), as
     // Only classes the child actually attended can be billed
     const [attended] = await pool.query(
       `SELECT cr.child_id, cr.class_id FROM class_registrations cr JOIN children ch ON ch.id = cr.child_id
-       WHERE ch.parent_id = ? AND cr.status = 'attended' AND cr.present = 1`,
+       JOIN classes c ON c.id = cr.class_id
+       WHERE ch.parent_id = ? AND cr.status = 'attended' AND cr.present = 1 AND c.timing <= UTC_TIMESTAMP()
+         AND NOT EXISTS (SELECT 1 FROM invoice_items ii WHERE ii.child_id = cr.child_id AND ii.class_id = cr.class_id)`,
       [req.params.parentId]
     );
     const wasThere = new Set(attended.map((a) => `${a.child_id}:${a.class_id}`));
     if (priced.some((i) => !wasThere.has(`${Number(i.child_id)}:${Number(i.class_id)}`))) {
-      return res.status(400).json({ error: 'Only classes the child attended can be invoiced' });
+      return res.status(400).json({ error: 'Only classes the child attended, that have not been invoiced already, can be invoiced' });
+    }
+    if (new Set(priced.map((i) => `${i.child_id}:${i.class_id}`)).size !== priced.length) {
+      return res.status(400).json({ error: 'The same class is listed twice' });
+    }
+    if (priced.some((i) => !(i.amount > 0))) {
+      return res.status(400).json({ error: 'Every line needs an amount above £0.00. Set a price on the class, or type the amount.' });
     }
 
     await conn.beginTransaction();

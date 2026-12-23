@@ -2,10 +2,18 @@ import React, { useEffect, useMemo, useState } from 'react';
 import api from '../../api/axios';
 import AdminShell from './AdminShell';
 import AdminModal from './AdminModal';
-import { ukInputToServer } from '../../utils/ukTime';
+import { ukInputToServer, toUkInput } from '../../utils/ukTime';
 import { A, cardStyle, btn, labelStyle, inputStyle, badge } from './theme';
 
 const CATEGORIES = ['7+', '8+', '9+', '10+', '11+', '13+'];
+// UK date and times typed in the form: not in the past, and the end after the start
+function timeProblem(date, start, end) {
+  if (!date || !start) return 'Choose a date and a start time';
+  if (end && end <= start) return 'The end time must be after the start time';
+  if (new Date(ukInputToServer(`${date}T${start}`).replace(' ', 'T') + 'Z').getTime() < Date.now()) return 'That time is in the past';
+  return null;
+}
+
 const EMPTY = { teacher_id: '', child_id: '', child_label: '', topic: '', date: '', start: '', end: '', notes: '' };
 
 // 1:1 sessions are scheduled here by admin. Pick a teacher to see their upcoming, completed
@@ -22,6 +30,7 @@ export default function AdminOneOnOne() {
   const [childSearch, setChildSearch] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(null); // session being changed
 
   const loadTeachers = () => api.get('/one-on-one/admin/teachers').then(({ data }) => setTeachers(data));
   const loadSessions = (id) => api.get(`/one-on-one/admin/teacher/${id}`).then(({ data }) => setSessions(data));
@@ -50,6 +59,8 @@ export default function AdminOneOnOne() {
     e.preventDefault();
     setError('');
     if (!form.child_id) { setError('Search for a child and pick them from the list'); return; }
+    const bad = timeProblem(form.date, form.start, form.end);
+    if (bad) { setError(bad); return; }
     setBusy(true);
     try {
       await api.post('/one-on-one', {
@@ -65,6 +76,34 @@ export default function AdminOneOnOne() {
       if (teacherId) loadSessions(teacherId);
     } catch (err) {
       setError(err.response?.data?.error || 'Could not schedule');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openEdit(s) {
+    const start = toUkInput(s.timing);
+    setError('');
+    setEditing({ id: s.id, topic: s.topic || '', notes: s.notes || '', date: start.slice(0, 10), start: start.slice(11), end: s.end_timing ? toUkInput(s.end_timing).slice(11) : '' });
+  }
+
+  async function saveEdit(e) {
+    e.preventDefault();
+    setError('');
+    const bad = timeProblem(editing.date, editing.start, editing.end);
+    if (bad) { setError(bad); return; }
+    setBusy(true);
+    try {
+      await api.put(`/one-on-one/${editing.id}`, {
+        topic: editing.topic, notes: editing.notes,
+        timing: ukInputToServer(`${editing.date}T${editing.start}`),
+        end_timing: editing.end ? ukInputToServer(`${editing.date}T${editing.end}`) : null
+      });
+      setEditing(null);
+      loadTeachers();
+      loadSessions(teacherId);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Could not save');
     } finally {
       setBusy(false);
     }
@@ -133,7 +172,12 @@ export default function AdminOneOnOne() {
                 </div>
                 {s.notes && <div style={{ fontSize: 12.5, color: '#334155', marginTop: 4 }}>{s.notes}</div>}
               </div>
-              {s.status === 'upcoming' && <button style={{ ...btn('danger'), padding: '7px 14px' }} onClick={() => cancel(s)}>Cancel</button>}
+              {s.status === 'upcoming' && (
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button style={{ ...btn('secondary'), padding: '7px 14px' }} onClick={() => openEdit(s)}>Change time</button>
+                  <button style={{ ...btn('danger'), padding: '7px 14px' }} onClick={() => cancel(s)}>Cancel</button>
+                </div>
+              )}
             </div>
           ))}
         </>
@@ -168,7 +212,7 @@ export default function AdminOneOnOne() {
             <label style={labelStyle}>Topic</label>
             <input value={form.topic} onChange={(e) => setForm((f) => ({ ...f, topic: e.target.value }))} style={inputStyle} />
             <label style={labelStyle}>Date</label>
-            <input required type="date" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} style={inputStyle} />
+            <input required type="date" min={new Date().toISOString().slice(0, 10)} value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} style={inputStyle} />
             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
               <div style={{ flex: '1 1 140px' }}>
                 <label style={labelStyle}>Start (UK time)</label>
@@ -188,6 +232,35 @@ export default function AdminOneOnOne() {
               <button type="button" onClick={() => setModal(false)} style={btn('secondary')}>Cancel</button>
             </div>
             <p style={{ fontSize: 12, color: A.meta, marginTop: 8 }}>The parent is notified and the session shows on their 1:1 Classes page.</p>
+          </form>
+        </AdminModal>
+      )}
+
+      {editing && (
+        <AdminModal title="Change 1:1 session" onClose={() => setEditing(null)} width={520}>
+          <form onSubmit={saveEdit}>
+            <label style={labelStyle}>Topic</label>
+            <input value={editing.topic} onChange={(e) => setEditing((f) => ({ ...f, topic: e.target.value }))} style={inputStyle} />
+            <label style={labelStyle}>Date</label>
+            <input required type="date" min={new Date().toISOString().slice(0, 10)} value={editing.date} onChange={(e) => setEditing((f) => ({ ...f, date: e.target.value }))} style={inputStyle} />
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 140px' }}>
+                <label style={labelStyle}>Start (UK time)</label>
+                <input required type="time" value={editing.start} onChange={(e) => setEditing((f) => ({ ...f, start: e.target.value }))} style={inputStyle} />
+              </div>
+              <div style={{ flex: '1 1 140px' }}>
+                <label style={labelStyle}>End (UK time)</label>
+                <input type="time" value={editing.end} onChange={(e) => setEditing((f) => ({ ...f, end: e.target.value }))} style={inputStyle} />
+              </div>
+            </div>
+            <label style={labelStyle}>Notes</label>
+            <textarea rows={3} value={editing.notes} onChange={(e) => setEditing((f) => ({ ...f, notes: e.target.value }))} style={{ ...inputStyle, resize: 'vertical' }} />
+            {error && <div style={{ color: A.red, fontSize: 12.5, background: A.redWash, padding: '8px 12px', borderRadius: 8, marginTop: 10 }}>{error}</div>}
+            <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
+              <button type="submit" disabled={busy} style={btn('gold')}>{busy ? 'Saving...' : 'Save changes'}</button>
+              <button type="button" onClick={() => setEditing(null)} style={btn('secondary')}>Cancel</button>
+            </div>
+            <p style={{ fontSize: 12, color: A.meta, marginTop: 8 }}>The parent is told that the session has changed.</p>
           </form>
         </AdminModal>
       )}

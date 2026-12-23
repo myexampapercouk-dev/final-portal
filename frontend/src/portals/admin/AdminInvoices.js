@@ -54,6 +54,7 @@ export default function AdminInvoices() {
       amount: Number(amountOf(c) || 0)
     }));
     if (!items.length) { setError('Select at least one class'); return; }
+    if (items.some((i) => !(i.amount > 0))) { setError('Every selected class needs an amount above £0.00. Set a price on the class, or type the amount.'); return; }
     try {
       await api.post(`/invoices/parents/${selectedParent.id}/generate`, { items });
       selectParent(selectedParent);
@@ -92,7 +93,7 @@ export default function AdminInvoices() {
           {selectedParent && (
             <>
               <h3 style={{ fontFamily: A.headlineFont, fontSize: 15, color: A.navy }}>Attended Classes — {selectedParent.name}'s Children</h3>
-              {attendedClasses.length === 0 && <p style={{ color: A.meta }}>No attended classes to invoice yet.</p>}
+              {attendedClasses.length === 0 && <p style={{ color: A.meta }}>Nothing left to invoice. Only classes a child attended, that have happened and are not on an invoice yet, appear here.</p>}
               {attendedClasses.length > 0 && (
                 <div style={{ background: A.paper, borderRadius: A.radius, boxShadow: A.shadow, border: `1px solid ${A.line}`, overflowX: 'auto', WebkitOverflowScrolling: 'touch', marginBottom: 12 }}>
                   <table style={{ width: '100%', minWidth: 460, borderCollapse: 'collapse', fontSize: 13 }}>
@@ -147,6 +148,9 @@ export default function AdminInvoices() {
                 <div key={inv.id} style={{ ...cardStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
                   <div style={{ color: A.navy }}>
                     Invoice #{inv.id} · {money(inv.total_amount)} · {new Date(inv.generated_at).toLocaleDateString()}
+                    {(inv.items || []).map((it) => (
+                      <div key={it.id} style={{ fontSize: 12.5, color: A.meta, marginTop: 3 }}>{it.child_name} · {it.class_title} · {money(it.amount)}</div>
+                    ))}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <span style={badge(inv.status === 'paid' ? A.greenWash : A.goldSoft, inv.status === 'paid' ? A.green : '#7A5B00')}>{inv.status}</span>

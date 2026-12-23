@@ -91,13 +91,13 @@ async function sendParentCreatedEmail(toEmail, { parentName, childName, category
         await transporter.sendMail({
             from: process.env.SMTP_FROM || process.env.SMTP_USER,
             to: toEmail,
-            subject: `Your parent account is ready - ${childName} has been added`,
-            text: `Hi ${parentName},\n\nA parent account has been created for you.\nChildren on your account: ${childList(children, childName, category)}\n\nSign in with:\nEmail: ${toEmail}\nTemporary password: ${password}\n\nSign in here: ${link}${setPasswordLink ? `\nOr choose your own password (link valid for 7 days): ${setPasswordLink}` : ''}`,
+            subject: childName ? `Your parent account is ready - ${childName} has been added` : 'Your MyExamPapers parent account is ready',
+            text: `Hi ${parentName},\n\nA parent account has been created for you.\nChildren on your account: ${childList(children, childName, category)}\n\nSign in with:\nEmail: ${toEmail}${password ? `\nTemporary password: ${password}` : ''}\n\nSign in here: ${link}${setPasswordLink ? `\nOr choose your own password (link valid for 7 days): ${setPasswordLink}` : ''}`,
             html: layout({
-                preheader: `${childName} has been added to your new parent account`,
+                preheader: childName ? `${childName} has been added to your new parent account` : 'Choose your password to get started',
                 icon: '&#127881;', pillHtml: pill('Account ready', '#E6F4EA', '#1E7B3A'),
                 title: 'Your parent account is ready',
-                bodyHtml: p(`Hi ${escapeHtml(parentName)},`) + p('A parent account has been created for you. Sign in with these details:') + detailsCard([['Email', escapeHtml(toEmail)], ['Temporary password', `<span style="font-family:Consolas,'Courier New',monospace;background:#fff;border:1px dashed #C9A227;padding:3px 10px;border-radius:6px">${escapeHtml(password)}</span>`], ['Your children', escapeHtml(childList(children, childName, category))]]) + (setPasswordLink ? button('Create your own password', setPasswordLink) + note(`This link works once and is valid for 7 days. You can also <a href="${link}">sign in</a> with the temporary password.`) : button('Sign in to the portal', link))
+                bodyHtml: p(`Hi ${escapeHtml(parentName)},`) + p('A parent account has been created for you. Sign in with these details:') + detailsCard([['Email', escapeHtml(toEmail)], ...(password ? [['Temporary password', `<span style="font-family:Consolas,'Courier New',monospace;background:#fff;border:1px dashed #C9A227;padding:3px 10px;border-radius:6px">${escapeHtml(password)}</span>`]] : []), ['Your children', escapeHtml(childList(children, childName, category))]]) + (setPasswordLink ? button('Create your own password', setPasswordLink) + note(`This link works once and is valid for 7 days. You can also <a href="${link}">sign in</a> with the temporary password.`) : button('Sign in to the portal', link))
             })
         });
         return { delivered: true };
@@ -239,6 +239,7 @@ async function sendFeedbackApprovalEmail(toEmail, { adminName, className, teache
 
 // "Aarav (7+), Anaya (10+)"
 function childList(children, childName, category) {
+    if (!children.length && !childName) return 'None yet - add them after you sign in';
     const list = children.length ? children : [{ name: childName, category }];
     return list.map((c) => `${c.name} (${c.category})`).join(', ');
 }

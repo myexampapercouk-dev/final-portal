@@ -3,6 +3,8 @@ import api from '../../api/axios';
 import { P, btn, inputStyle, labelStyle } from './theme';
 
 const CATEGORIES = ['7+', '8+', '9+', '10+', '11+', '13+'];
+// A child must be between 3 and 19 years old
+const yearsAgo = (n) => { const d = new Date(); d.setFullYear(d.getFullYear() - n); return d.toISOString().slice(0, 10); };
 
 export default function AddChildModal({ onClose, onAdded }) {
   const [form, setForm] = useState({
@@ -31,7 +33,7 @@ export default function AddChildModal({ onClose, onAdded }) {
           <label style={labelStyle}>Name</label>
           <input required value={form.name} onChange={(e) => update('name', e.target.value)} style={inputStyle} />
           <label style={{ ...labelStyle, marginTop: 12 }}>Date of Birth</label>
-          <input required type="date" value={form.dob} onChange={(e) => update('dob', e.target.value)} style={inputStyle} />
+          <input required type="date" min={yearsAgo(19)} max={yearsAgo(3)} value={form.dob} onChange={(e) => update('dob', e.target.value)} style={inputStyle} />
           <label style={{ ...labelStyle, marginTop: 12 }}>Target Exam (optional)</label>
           <input value={form.target_exam} onChange={(e) => update('target_exam', e.target.value)} style={inputStyle} />
           <label style={{ ...labelStyle, marginTop: 12 }}>Allergies (optional)</label>

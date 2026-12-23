@@ -26,9 +26,9 @@ export default function Scroller({ children }) {
   );
 }
 
-export function ScrollCard({ children, accent }) {
+export function ScrollCard({ children, accent, onClick }) {
   return (
-    <div style={{
+    <div onClick={onClick} style={{ cursor: onClick ? 'pointer' : 'default',
       minWidth: 0, background: P.paper, borderRadius: P.radius,
       border: `1px solid ${P.line}`, borderTop: `3px solid ${accent || P.gold}`, boxShadow: P.shadow, padding: 14
     }}>
