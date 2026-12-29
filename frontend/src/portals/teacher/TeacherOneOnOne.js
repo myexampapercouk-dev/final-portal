@@ -19,6 +19,7 @@ export default function TeacherOneOnOne() {
   }
 
   async function completeSession(id) {
+    if (!window.confirm('Mark this session as complete? This cannot be undone, and it goes on the parent\'s invoice list.')) return;
     try {
       await api.post(`/one-on-one/${id}/complete`);
       load();
@@ -69,7 +70,7 @@ export default function TeacherOneOnOne() {
                   <div style={{ fontSize: 12, color: T.meta }}>{new Date(s.timing).toLocaleString()}</div>
                   {s.notes && <div style={{ fontSize: 12.5, color: '#334155', marginTop: 4 }}>{s.notes}</div>}
                 </div>
-                <button style={btn('secondary')} onClick={() => completeSession(s.id)}>Mark complete</button>
+                <button style={btn('secondary')} disabled={new Date(s.timing).getTime() > Date.now()} title={new Date(s.timing).getTime() > Date.now() ? 'You can complete a session once it has started' : ''} onClick={() => completeSession(s.id)}>Mark complete</button>
               </div>
             ))}
           </div>

@@ -101,7 +101,7 @@ router.post('/parent/register', async (req, res) => {
 
     const hash = await bcrypt.hash(password, 10);
     const [result] = await pool.query(
-      'INSERT INTO users (role, name, email, phone, password_hash) VALUES (?,?,?,?,?)',
+      'INSERT INTO users (role, name, email, phone, password_hash, terms_accepted_at) VALUES (?,?,?,?,?,UTC_TIMESTAMP())',
       ['parent', name, email, phone || null, hash]
     );
     const user = { id: result.insertId, role: 'parent', name, email };
@@ -327,6 +327,52 @@ router.post('/reset-password', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: 'Could not reset password', details: err.message });
   }
+});
+
+// ---------------------------------------------------------------
+// Terms: a parent added by admin has not accepted them yet and must at first sign-in
+// ---------------------------------------------------------------
+router.get('/terms-status', requireAuth, requireRole('parent'), async (req, res) => {
+  const [rows] = await pool.query('SELECT terms_accepted_at FROM users WHERE id = ?', [req.user.id]);
+  res.json({ accepted: !!(rows[0] && rows[0].terms_accepted_at) });
+});
+
+router.post('/accept-terms', requireAuth, requireRole('parent'), async (req, res) => {
+  await pool.query('UPDATE users SET terms_accepted_at = COALESCE(terms_accepted_at, UTC_TIMESTAMP()) WHERE id = ?', [req.user.id]);
+  res.json({ success: true });
+});
+
+// ---------------------------------------------------------------
+// A parent's own account details and password
+// ---------------------------------------------------------------
+router.get('/profile', requireAuth, requireRole('parent'), async (req, res) => {
+  const [rows] = await pool.query('SELECT id, name, email, phone FROM users WHERE id = ?', [req.user.id]);
+  res.json(rows[0]);
+});
+
+router.put('/profile', requireAuth, requireRole('parent'), async (req, res) => {
+  const name = String(req.body.name || '').trim();
+  const email = String(req.body.email || '').trim();
+  const phone = String(req.body.phone || '').trim();
+  if (!name || !email) return res.status(400).json({ error: 'Name and email are required' });
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address' });
+  const [clash] = await pool.query('SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND id <> ?', [email, req.user.id]);
+  if (clash.length) return res.status(409).json({ error: 'That email is already used by another account' });
+  await pool.query('UPDATE users SET name = ?, email = ?, phone = ? WHERE id = ?', [name, email, phone || null, req.user.id]);
+  const user = { id: req.user.id, role: 'parent', name, email };
+  res.json({ token: signToken(user), user });
+});
+
+router.post('/change-password', requireAuth, requireRole('parent'), async (req, res) => {
+  const { current, password } = req.body;
+  if (!current || !password) return res.status(400).json({ error: 'Enter your current password and a new one' });
+  if (String(password).length < 8) return res.status(400).json({ error: 'The new password must be at least 8 characters' });
+  const [rows] = await pool.query('SELECT password_hash FROM users WHERE id = ?', [req.user.id]);
+  if (!rows.length || !(await bcrypt.compare(String(current), rows[0].password_hash))) {
+    return res.status(400).json({ error: 'Your current password is not correct' });
+  }
+  await pool.query('UPDATE users SET password_hash = ? WHERE id = ?', [await bcrypt.hash(String(password), 10), req.user.id]);
+  res.json({ success: true });
 });
 
 // GET current logged-in user (used by frontend on refresh)

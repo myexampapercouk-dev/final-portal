@@ -25,8 +25,9 @@ router.post('/', requireAuth, requireRole('admin'), async (req, res) => {
 // Update a course (admin only)
 router.put('/:id', requireAuth, requireRole('admin'), async (req, res) => {
   const { name, description } = req.body;
+  if (!name || !String(name).trim()) return res.status(400).json({ error: 'name is required' });
   await pool.query('UPDATE courses SET name=?, description=? WHERE id=?', [
-    name, description, req.params.id
+    String(name).trim(), description || null, req.params.id
   ]);
   const [row] = await pool.query('SELECT * FROM courses WHERE id = ?', [req.params.id]);
   res.json(row[0]);
@@ -34,6 +35,8 @@ router.put('/:id', requireAuth, requireRole('admin'), async (req, res) => {
 
 // Delete a course (admin only) - cascades to its classes
 router.delete('/:id', requireAuth, requireRole('admin'), async (req, res) => {
+  const [classes] = await pool.query('SELECT id FROM classes WHERE course_id = ? LIMIT 1', [req.params.id]);
+  if (classes.length) return res.status(400).json({ error: 'This course still has classes. Cancel or move them first - only an empty course can be deleted.' });
   await pool.query('DELETE FROM courses WHERE id = ?', [req.params.id]);
   res.json({ success: true });
 });

@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../../api/axios';
 import AdminShell from './AdminShell';
+import AdminModal from './AdminModal';
+import StudentDetailModal from './StudentDetailModal';
 import { A, cardStyle, btn, badge, labelStyle, inputStyle, thStyle, tdStyle } from './theme';
 
 const CATEGORIES = ['7+', '8+', '9+', '10+', '11+', '13+'];
@@ -11,7 +13,7 @@ function LinkParentModal({ student, onClose, onDone }) {
   const [parents, setParents] = useState([]);
   const [parentId, setParentId] = useState('');
   const [query, setQuery] = useState('');
-  const [form, setForm] = useState({ name: '', email: '', phone: '', password: '' });
+  const [form, setForm] = useState({ name: '', email: '', phone: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -81,8 +83,7 @@ function LinkParentModal({ student, onClose, onDone }) {
             <input required type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} style={inputStyle} />
             <label style={labelStyle}>Phone (optional)</label>
             <input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} style={inputStyle} />
-            <label style={labelStyle}>Temporary password</label>
-            <input required type="text" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} style={inputStyle} />
+            <p style={{ fontSize: 12.5, color: A.meta, margin: '10px 0 0' }}>No password is typed. The parent gets an email with a link to choose their own password, and accepts the Terms when they first sign in.</p>
           </>
         )}
 
@@ -96,12 +97,58 @@ function LinkParentModal({ student, onClose, onDone }) {
   );
 }
 
+// Admin adds a student directly. A parent can be linked now or later with "Link parent".
+function AddStudentModal({ onClose, onDone }) {
+  const [form, setForm] = useState({ name: '', category: '7+', dob: '', school: '', emergency_contact: '', allergies: '', target_exam: '' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api.post('/admin/students', form);
+      onDone();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Could not add the student');
+      setBusy(false);
+    }
+  }
+  return (
+    <AdminModal title="Add a student" onClose={onClose} width={520}>
+      <form onSubmit={submit}>
+        <label style={labelStyle}>Name</label>
+        <input required value={form.name} onChange={set('name')} style={inputStyle} />
+        <label style={labelStyle}>Category</label>
+        <select value={form.category} onChange={set('category')} style={inputStyle}>{CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+        <label style={labelStyle}>Date of birth</label>
+        <input type="date" value={form.dob} onChange={set('dob')} style={inputStyle} />
+        <label style={labelStyle}>School</label>
+        <input value={form.school} onChange={set('school')} style={inputStyle} />
+        <label style={labelStyle}>Emergency contact</label>
+        <input value={form.emergency_contact} onChange={set('emergency_contact')} placeholder="Name and phone number" style={inputStyle} />
+        <label style={labelStyle}>Allergies and medical notes</label>
+        <input value={form.allergies} onChange={set('allergies')} style={inputStyle} />
+        {error && <div style={{ color: A.red, fontSize: 12.5, background: A.redWash, padding: '8px 12px', borderRadius: 8, marginTop: 10 }}>{error}</div>}
+        <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
+          <button type="submit" disabled={busy} style={btn('gold')}>{busy ? 'Saving...' : 'Add student'}</button>
+          <button type="button" onClick={onClose} style={btn('secondary')}>Cancel</button>
+        </div>
+        <p style={{ fontSize: 12, color: A.meta, marginTop: 8 }}>The student appears with "no parent". Use Link parent on the list to attach them to a parent.</p>
+      </form>
+    </AdminModal>
+  );
+}
+
 export default function Students() {
   const [params, setParams] = useSearchParams();
   const [students, setStudents] = useState([]);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [linking, setLinking] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const [adding, setAdding] = useState(false);
   const filter = params.get('filter') === 'new' ? 'new' : 'all';
 
   const load = () => api.get('/admin/students').then(({ data }) => setStudents(data));
@@ -121,7 +168,10 @@ export default function Students() {
 
   return (
     <AdminShell>
-      <h1 style={{ fontFamily: A.headlineFont, fontSize: 26, color: A.navy, margin: '0 0 4px' }}>Students</h1>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', margin: '0 0 4px' }}>
+        <h1 style={{ fontFamily: A.headlineFont, fontSize: 26, color: A.navy, margin: 0 }}>Students</h1>
+        <button style={btn('gold')} onClick={() => setAdding(true)}>+ Add student</button>
+      </div>
       <p style={{ color: A.meta, marginBottom: 18 }}>
         {shown.length} of {students.length} student{students.length === 1 ? '' : 's'}
         {newCount > 0 && <span style={{ color: A.red, fontWeight: 600 }}> · {newCount} with no parent linked</span>}
@@ -159,7 +209,7 @@ export default function Students() {
             {shown.length === 0 && <tr><td style={{ ...tdStyle, color: A.meta }} colSpan={5}>No students match.</td></tr>}
             {shown.map((s, i) => (
               <tr key={s.id} style={{ background: i % 2 ? '#FBF9F3' : '#fff', borderBottom: `1px solid ${A.line}` }}>
-                <td style={tdStyle}><strong style={{ color: A.navy }}>{s.name}</strong>{s.removed_at && <div><span style={badge(A.cream, A.meta)}>Removed by parent</span></div>}</td>
+                <td style={{ ...tdStyle, cursor: 'pointer' }} onClick={() => setDetail(s.id)} title="Click for all details"><strong style={{ color: A.navy, textDecoration: 'underline' }}>{s.name}</strong>{s.removed_at && <div><span style={badge(A.cream, A.meta)}>Removed by parent</span></div>}</td>
                 <td style={tdStyle}>{s.category}</td>
                 <td style={tdStyle}>
                   {s.parent_id ? (
@@ -180,6 +230,8 @@ export default function Students() {
         </table>
       </div>
 
+      {detail && <StudentDetailModal childId={detail} onClose={() => setDetail(null)} />}
+      {adding && <AddStudentModal onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
       {linking && <LinkParentModal student={linking} onClose={() => setLinking(null)} onDone={() => { setLinking(null); load(); }} />}
     </AdminShell>
   );

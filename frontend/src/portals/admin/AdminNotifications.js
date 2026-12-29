@@ -59,6 +59,12 @@ export default function AdminNotifications() {
     setItems((list) => list.filter((x) => x.id !== n.id));
   }
 
+  async function markAllDone() {
+    if (!window.confirm('Mark every notification as done?')) return;
+    await api.post('/admin/notifications/done-all');
+    setItems([]);
+  }
+
   function go(n) {
     setOpen(false);
     if (n.link) navigate(n.link);
@@ -73,7 +79,10 @@ export default function AdminNotifications() {
 
       {open && (
         <div style={styles.panel}>
-          <div style={{ padding: '12px 14px', fontWeight: 700, color: A.navy, borderBottom: `1px solid ${A.line}` }}>Notifications</div>
+          <div style={{ padding: '12px 14px', fontWeight: 700, color: A.navy, borderBottom: `1px solid ${A.line}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <span>Notifications</span>
+            {items.length > 0 && <button type="button" onClick={markAllDone} style={{ background: 'none', border: `1px solid ${A.line}`, borderRadius: 8, padding: '4px 10px', fontSize: 12, fontWeight: 600, color: A.navy, cursor: 'pointer' }}>Mark all done</button>}
+          </div>
           {items.length === 0 && <div style={{ padding: 16, color: A.meta, fontSize: 13 }}>You are all caught up.</div>}
           <div style={{ maxHeight: 360, overflowY: 'auto' }}>
             {items.map((n) => (

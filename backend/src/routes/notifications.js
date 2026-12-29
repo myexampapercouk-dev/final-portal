@@ -4,7 +4,7 @@ const { requireAuth, requireRole } = require('../middleware/auth');
 const { userNotificationsEnabled } = require('../utils/notifications');
 
 const router = express.Router();
-router.use(requireAuth, requireRole('parent'));
+router.use(requireAuth, requireRole('parent', 'teacher'));
 
 // The signed-in parent's own open notifications
 router.get('/', async (req, res) => {

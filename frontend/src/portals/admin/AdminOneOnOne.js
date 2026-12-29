@@ -14,7 +14,7 @@ function timeProblem(date, start, end) {
   return null;
 }
 
-const EMPTY = { teacher_id: '', child_id: '', child_label: '', topic: '', date: '', start: '', end: '', notes: '' };
+const EMPTY = { teacher_id: '', child_id: '', child_label: '', topic: '', price: '', date: '', start: '', end: '', notes: '' };
 
 // 1:1 sessions are scheduled here by admin. Pick a teacher to see their upcoming, completed
 // and cancelled sessions. Teachers can only view them.
@@ -55,6 +55,19 @@ export default function AdminOneOnOne() {
     setModal(true);
   }
 
+  // Send a booking; if the teacher already has something at that time, ask before going ahead
+  async function send(call, body) {
+    try {
+      return await call(body);
+    } catch (err) {
+      if (err.response?.status === 409 && err.response.data?.clash) {
+        if (window.confirm(`${err.response.data.error}\n\nSchedule it anyway?`)) return call({ ...body, force: true });
+        return null;
+      }
+      throw err;
+    }
+  }
+
   async function submit(e) {
     e.preventDefault();
     setError('');
@@ -63,17 +76,20 @@ export default function AdminOneOnOne() {
     if (bad) { setError(bad); return; }
     setBusy(true);
     try {
-      await api.post('/one-on-one', {
+      const done = await send((body) => api.post('/one-on-one', body), {
         child_id: form.child_id,
         teacher_id: form.teacher_id,
         topic: form.topic,
+        price: form.price,
         timing: ukInputToServer(`${form.date}T${form.start}`),
         end_timing: form.end ? ukInputToServer(`${form.date}T${form.end}`) : null,
         notes: form.notes
       });
-      setModal(false);
-      loadTeachers();
-      if (teacherId) loadSessions(teacherId);
+      if (done) {
+        setModal(false);
+        loadTeachers();
+        if (teacherId) loadSessions(teacherId);
+      }
     } catch (err) {
       setError(err.response?.data?.error || 'Could not schedule');
     } finally {
@@ -84,7 +100,7 @@ export default function AdminOneOnOne() {
   function openEdit(s) {
     const start = toUkInput(s.timing);
     setError('');
-    setEditing({ id: s.id, topic: s.topic || '', notes: s.notes || '', date: start.slice(0, 10), start: start.slice(11), end: s.end_timing ? toUkInput(s.end_timing).slice(11) : '' });
+    setEditing({ id: s.id, topic: s.topic || '', price: s.price === null || s.price === undefined ? '' : String(s.price), notes: s.notes || '', date: start.slice(0, 10), start: start.slice(11), end: s.end_timing ? toUkInput(s.end_timing).slice(11) : '' });
   }
 
   async function saveEdit(e) {
@@ -94,11 +110,12 @@ export default function AdminOneOnOne() {
     if (bad) { setError(bad); return; }
     setBusy(true);
     try {
-      await api.put(`/one-on-one/${editing.id}`, {
-        topic: editing.topic, notes: editing.notes,
+      const done = await send((body) => api.put(`/one-on-one/${editing.id}`, body), {
+        topic: editing.topic, notes: editing.notes, price: editing.price,
         timing: ukInputToServer(`${editing.date}T${editing.start}`),
         end_timing: editing.end ? ukInputToServer(`${editing.date}T${editing.end}`) : null
       });
+      if (!done) { setBusy(false); return; }
       setEditing(null);
       loadTeachers();
       loadSessions(teacherId);
@@ -165,7 +182,7 @@ export default function AdminOneOnOne() {
             <div key={s.id} style={{ ...cardStyle, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <div>
                 <strong style={{ color: A.navy }}>{s.child_name}</strong> <span style={badge(A.goldSoft, '#7A5B00')}>{s.category}</span>
-                <div style={{ fontSize: 13, color: A.navy, marginTop: 2 }}>{s.topic || 'Session'}</div>
+                <div style={{ fontSize: 13, color: A.navy, marginTop: 2 }}>{s.topic || 'Session'}{s.price !== null && s.price !== undefined ? ` · £${Number(s.price).toFixed(2)}` : ''}</div>
                 <div style={{ fontSize: 12, color: A.meta }}>
                   {new Date(s.timing).toLocaleString()}{s.end_timing ? ` - ${new Date(s.end_timing).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
                   {s.parent_name ? ` · parent: ${s.parent_name}` : ''}
@@ -211,6 +228,8 @@ export default function AdminOneOnOne() {
 
             <label style={labelStyle}>Topic</label>
             <input value={form.topic} onChange={(e) => setForm((f) => ({ ...f, topic: e.target.value }))} style={inputStyle} />
+            <label style={labelStyle}>Price (£) - used when the session is invoiced</label>
+            <input type="number" min="0" step="0.01" value={form.price} onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))} placeholder="e.g. 30" style={inputStyle} />
             <label style={labelStyle}>Date</label>
             <input required type="date" min={new Date().toISOString().slice(0, 10)} value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} style={inputStyle} />
             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
@@ -241,6 +260,8 @@ export default function AdminOneOnOne() {
           <form onSubmit={saveEdit}>
             <label style={labelStyle}>Topic</label>
             <input value={editing.topic} onChange={(e) => setEditing((f) => ({ ...f, topic: e.target.value }))} style={inputStyle} />
+            <label style={labelStyle}>Price (£)</label>
+            <input type="number" min="0" step="0.01" value={editing.price} onChange={(e) => setEditing((f) => ({ ...f, price: e.target.value }))} style={inputStyle} />
             <label style={labelStyle}>Date</label>
             <input required type="date" min={new Date().toISOString().slice(0, 10)} value={editing.date} onChange={(e) => setEditing((f) => ({ ...f, date: e.target.value }))} style={inputStyle} />
             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>

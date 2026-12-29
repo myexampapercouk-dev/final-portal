@@ -22,7 +22,7 @@ async function assertChildOwnership(childId, parentId) {
 // ---------------------------------------------------------------
 router.post('/', requireAuth, requireRole('parent'), async (req, res) => {
   try {
-    const { class_id, child_id } = req.body;
+    const { class_id, child_id, confirm_overlap } = req.body;
     const child = await assertChildOwnership(child_id, req.user.id);
     if (!child) return res.status(403).json({ error: 'Not your child' });
 
@@ -37,14 +37,36 @@ router.post('/', requireAuth, requireRole('parent'), async (req, res) => {
     if (!cls.cats.split(',').includes(child.category)) {
       return res.status(403).json({ error: 'This class is not available for this child\'s category' });
     }
-
     if (cls.status !== 'scheduled' || new Date(cls.timing).getTime() <= Date.now()) {
       return res.status(400).json({ error: 'This class has already taken place, so it cannot be booked' });
     }
 
+    // Places are limited
+    if (cls.capacity) {
+      const [[n]] = await pool.query(`SELECT COUNT(*) AS n FROM class_registrations WHERE class_id = ? AND child_id <> ? AND status IN ('upcoming','attended')`, [class_id, child_id]);
+      if (n.n >= cls.capacity) return res.status(409).json({ error: 'This class is full', full: true });
+    }
+
+    // Warn if the child is already booked on a class at the same time
+    if (!confirm_overlap) {
+      const [clash] = await pool.query(
+        `SELECT c.title FROM class_registrations cr
+         JOIN classes c ON c.id = cr.class_id
+         JOIN classes t ON t.id = ?
+         WHERE cr.child_id = ? AND cr.status = 'upcoming' AND c.status = 'scheduled' AND c.id <> t.id
+           AND c.timing < COALESCE(t.end_timing, t.timing + INTERVAL 90 MINUTE)
+           AND COALESCE(c.end_timing, c.timing + INTERVAL 90 MINUTE) > t.timing
+         LIMIT 1`,
+        [class_id, child_id]
+      );
+      if (clash.length) {
+        return res.status(409).json({ error: `${child.name} is already booked on "${clash[0].title}" at this time.`, overlap: true });
+      }
+    }
+
     // A booking that was cancelled earlier can be made again
     const [again] = await pool.query(
-      `UPDATE class_registrations SET status = 'upcoming', present = NULL, cancelled_at = NULL
+      `UPDATE class_registrations SET status = 'upcoming', present = NULL, walk_in = 0, cancelled_at = NULL
        WHERE class_id = ? AND child_id = ? AND status = 'cancelled'`,
       [class_id, child_id]
     );
@@ -98,9 +120,25 @@ router.post('/:id/cancel', requireAuth, requireRole('parent', 'teacher'), async 
   }
 
   await pool.query(
-    `UPDATE class_registrations SET status='cancelled', cancelled_at = NOW() WHERE id = ?`,
+    `UPDATE class_registrations SET status='cancelled', cancelled_at = UTC_TIMESTAMP() WHERE id = ?`,
     [req.params.id]
   );
+  // The old "Booking confirmed" notice is replaced by a "Booking cancelled" one
+  const [info] = await pool.query(
+    `SELECT c.title, ch.name AS child_name, ch.parent_id FROM class_registrations cr
+     JOIN classes c ON c.id = cr.class_id JOIN children ch ON ch.id = cr.child_id WHERE cr.id = ?`,
+    [req.params.id]
+  );
+  if (info.length && info[0].parent_id) {
+    await pool.query(`UPDATE notifications SET status = 'done' WHERE user_id = ? AND type = 'parent_booking' AND body = ? AND title LIKE ? AND status = 'open'`,
+      [info[0].parent_id, info[0].title, `%${info[0].child_name}`]);
+    await notifyUser(info[0].parent_id, {
+      type: 'parent_booking_cancelled',
+      title: `Booking cancelled for ${info[0].child_name}`,
+      body: info[0].title,
+      link: '/parent/upcoming'
+    });
+  }
   res.json({ success: true });
 });
 
@@ -147,16 +185,12 @@ router.get('/child/:childId/attended', requireAuth, requireRole('parent'), async
 // auto-registers them below.
 // ---------------------------------------------------------------
 router.get('/class/:classId', requireAuth, requireRole('teacher', 'admin'), async (req, res) => {
-  if (req.user.role === 'teacher') {
-    const [cls] = await pool.query('SELECT * FROM classes WHERE id = ? AND teacher_id = ?', [
-      req.params.classId, req.user.id
-    ]);
-    if (!cls.length) return res.status(403).json({ error: 'Not your class' });
-  }
+  // Any teacher can open any class (view only); only the class's own teacher can change it
   const [rows] = await pool.query(
-    `SELECT ch.id AS child_id, ch.name AS child_name, ch.category,
-            cr.id AS registration_id, cr.status, cr.present
+    `SELECT ch.id AS child_id, ch.name AS child_name, ch.category, ch.allergies, ch.dob, ch.target_exam, ch.school, ch.emergency_contact,
+            u.name AS parent_name, cr.id AS registration_id, cr.status, cr.present, cr.walk_in
      FROM children ch
+     LEFT JOIN users u ON u.id = ch.parent_id
      LEFT JOIN class_registrations cr
        ON cr.child_id = ch.id AND cr.class_id = ? AND cr.status != 'cancelled'
      WHERE ch.category IN (
@@ -182,23 +216,45 @@ router.post('/class/:classId/attendance', requireAuth, requireRole('teacher'), a
     req.params.classId, req.user.id
   ]);
   if (!cls.length) return res.status(403).json({ error: 'Not your class' });
-
   if (cls[0].feedback_status !== 'none') return res.status(400).json({ error: 'This class has been completed, so the register can no longer be changed' });
+
   const { attendance } = req.body; // array
   for (const entry of attendance) {
     if (entry.registration_id) {
+      const [[reg]] = await pool.query('SELECT id, walk_in FROM class_registrations WHERE id = ? AND class_id = ?', [entry.registration_id, req.params.classId]);
+      if (!reg) continue;
+      if (!entry.present && reg.walk_in) {
+        // A child the teacher ticked who never booked: un-ticking takes them off the class again
+        const [fb] = await pool.query('SELECT id FROM feedback WHERE registration_id = ? LIMIT 1', [reg.id]);
+        if (!fb.length) {
+          await pool.query('DELETE FROM class_registrations WHERE id = ?', [reg.id]);
+          continue;
+        }
+      }
       await pool.query('UPDATE class_registrations SET present = ? WHERE id = ? AND class_id = ?', [
         entry.present ? 1 : 0, entry.registration_id, req.params.classId
       ]);
     } else if (entry.present) {
+      const [[prev]] = await pool.query('SELECT status FROM class_registrations WHERE class_id = ? AND child_id = ?', [req.params.classId, entry.child_id]);
       await pool.query(
-        `INSERT INTO class_registrations (class_id, child_id, status, present)
-         VALUES (?, ?, 'upcoming', 1)
-         ON DUPLICATE KEY UPDATE present = 1, status = IF(status = 'cancelled', 'upcoming', status)`,
+        `INSERT INTO class_registrations (class_id, child_id, status, present, walk_in)
+         VALUES (?, ?, 'upcoming', 1, 1)
+         ON DUPLICATE KEY UPDATE present = 1, walk_in = IF(status = 'cancelled', 1, walk_in), status = IF(status = 'cancelled', 'upcoming', status)`,
         [req.params.classId, entry.child_id]
       );
+      // The parent is told a class has been added for their child
+      if (!prev || prev.status === 'cancelled') {
+        const [[kid]] = await pool.query('SELECT name, parent_id FROM children WHERE id = ?', [entry.child_id]);
+        if (kid && kid.parent_id) {
+          await notifyUser(kid.parent_id, {
+            type: 'parent_booking',
+            title: `${kid.name} was added to a class by the teacher`,
+            body: cls[0].title,
+            link: '/parent/upcoming'
+          });
+        }
+      }
     }
-    // else: not registered and not marked present -> leave as-is
   }
   res.json({ success: true });
 });

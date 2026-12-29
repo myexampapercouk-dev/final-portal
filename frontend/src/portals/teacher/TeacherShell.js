@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { T, initials } from './theme';
+import ParentNotifications from '../parent/ParentNotifications';
+import { ParentNotificationsProvider } from '../parent/NotificationsContext';
 
 const NAV = [
   { to: '/teacher', label: 'My Classes', icon: '▦', match: (p) => p === '/teacher' || p.startsWith('/teacher/class') },
@@ -18,7 +20,12 @@ function useIsDesktop() {
   return isDesktop;
 }
 
-export default function TeacherShell({ children }) {
+// The same bell the parents have: new, changed and cancelled 1:1 sessions show up here
+export default function TeacherShell(props) {
+  return <ParentNotificationsProvider><TeacherShellInner {...props} /></ParentNotificationsProvider>;
+}
+
+function TeacherShellInner({ children }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -85,6 +92,7 @@ export default function TeacherShell({ children }) {
           </span>
         </Link>
         <div style={{ flex: 1 }} />
+        <ParentNotifications />
         <div style={styles.avatarSm}>{user?.name ? initials(user.name) : ''}</div>
       </header>
 

@@ -20,9 +20,8 @@ function matchesFilter(c, filter) {
 }
 
 // Your own classes open; other teachers' classes are shown but cannot be opened
-function Wrap({ mine, id, children }) {
-  if (mine) return <Link to={`/teacher/class/${id}`} style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}>{children}</Link>;
-  return <div style={{ opacity: 0.85 }}>{children}</div>;
+function Wrap({ id, children }) {
+  return <Link to={`/teacher/class/${id}`} style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}>{children}</Link>;
 }
 
 export default function TeacherDashboard() {
@@ -62,7 +61,7 @@ export default function TeacherDashboard() {
           {[['mine', 'My classes'], ['all', 'All classes']].map(([k, label]) => (
             <button key={k} onClick={() => setScope(k)} style={{ padding: '6px 14px', borderRadius: 999, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', border: `1.5px solid ${scope === k ? T.gold : T.line}`, background: scope === k ? T.goldSoft : '#fff', color: T.navy }}>{label}</button>
           ))}
-          {scope === 'all' && <span style={{ fontSize: 12, color: T.meta }}>Classes taught by other teachers are view only.</span>}
+          {scope === 'all' && <span style={{ fontSize: 12, color: T.meta }}>You can open other teachers' classes to look, but only their teacher can change them.</span>}
         </div>
         {filtered.length === 0 && <p style={{ color: T.meta }}>No {filter.toLowerCase()} classes.</p>}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

@@ -34,16 +34,21 @@ export default function RegisterForClasses() {
   // A different child has different classes: start again from the course list
   useEffect(() => { load(); setRegisteredIds([]); setCourseId(null); setSearch(''); }, [load]);
 
-  async function register() {
+  async function register(overlapOk = false) {
     const cls = confirming;
     setError('');
     setSaving(true);
     try {
-      await api.post('/registrations', { class_id: cls.id, child_id: selectedChild.id });
+      await api.post('/registrations', { class_id: cls.id, child_id: selectedChild.id, confirm_overlap: overlapOk });
       setRegisteredIds((ids) => [...ids, cls.id]);
       setBooked({ title: cls.title, child: selectedChild.name });
     } catch (err) {
-      setError(err.response?.data?.error || 'Could not register');
+      // The child is already booked at that time: let the parent decide
+      if (err.response?.status === 409 && err.response.data?.overlap) {
+        if (window.confirm(`${err.response.data.error}\n\nBook this class as well?`)) return register(true);
+      } else {
+        setError(err.response?.data?.error || 'Could not register');
+      }
     } finally {
       setSaving(false);
       setConfirming(null);
@@ -141,10 +146,12 @@ export default function RegisterForClasses() {
                     {c.categories.map((cat) => (
                       <span key={cat} style={{ fontSize: 11, fontWeight: 700, background: P.goldSoft, color: '#7A5B00', padding: '3px 10px', borderRadius: 999 }}>{cat}</span>
                     ))}
-                    <span style={{ fontSize: 11, fontWeight: 600, background: P.cream, color: P.meta, padding: '3px 10px', borderRadius: 999 }}>{c.registered_count} registered</span>
+                    <span style={{ fontSize: 11, fontWeight: 600, background: P.cream, color: P.meta, padding: '3px 10px', borderRadius: 999 }}>{c.capacity ? `${Math.max(c.capacity - c.registered_count, 0)} of ${c.capacity} places left` : `${c.registered_count} registered`}</span>
                   </div>
                 </div>
-                <button style={{ ...btn('gold'), alignSelf: 'center', flexShrink: 0 }} onClick={() => { setError(''); setConfirming(c); }}>Register</button>
+                {c.capacity && c.registered_count >= c.capacity
+                  ? <span style={{ alignSelf: 'center', flexShrink: 0, fontSize: 12, fontWeight: 700, background: P.redWash, color: P.red, padding: '8px 16px', borderRadius: 10 }}>Class full</span>
+                  : <button style={{ ...btn('gold'), alignSelf: 'center', flexShrink: 0 }} onClick={() => { setError(''); setConfirming(c); }}>Register</button>}
               </div>
             </div>
           ))}
@@ -159,7 +166,7 @@ export default function RegisterForClasses() {
           <ClassDetails c={confirming} />
           <div style={dialogButtons}>
             <button type="button" style={btn('secondary')} onClick={() => setConfirming(null)} disabled={saving}>Cancel</button>
-            <button type="button" style={btn('gold')} onClick={register} disabled={saving}>{saving ? 'Booking...' : 'Confirm booking'}</button>
+            <button type="button" style={btn('gold')} onClick={() => register(false)} disabled={saving}>{saving ? 'Booking...' : 'Confirm booking'}</button>
           </div>
         </Dialog>
       )}

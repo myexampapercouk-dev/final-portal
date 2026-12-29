@@ -15,7 +15,8 @@ const NAV = [
   { to: '/parent/mock-exams', label: 'Mock Exams', icon: '\u{1F4C4}' },
   { to: '/parent/homework', label: 'Homework', icon: '\u{1F4DA}' },
   { to: '/parent/children', label: 'My Children', icon: '\u{1F46A}' },
-  { to: '/parent/invoices', label: 'Invoices', icon: '\u{1F4CB}' }
+  { to: '/parent/invoices', label: 'Invoices', icon: '\u{1F4CB}' },
+  { to: '/parent/account', label: 'My Account', icon: '\u{1F464}' }
 ];
 
 function useIsDesktop() {
@@ -106,7 +107,7 @@ function ParentShellInner({ children }) {
         </Link>
         <div style={{ flex: 1 }} />
         <ParentNotifications />
-        <div style={styles.avatarSm}>{user?.name ? initials(user.name) : ''}</div>
+        <Link to="/parent/account" title="My account" aria-label="My account" style={{ ...styles.avatarSm, textDecoration: 'none' }}>{user?.name ? initials(user.name) : ''}</Link>
       </header>
 
       {isDesktop ? (

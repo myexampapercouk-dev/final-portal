@@ -41,13 +41,16 @@ async function runReminders() {
     state.sent += 1;
     await pool.query('UPDATE system_meta SET v = ? WHERE k = ?', [JSON.stringify(state), key(cls.id)]);
     await emailAdmins(cls, { reminder: state.sent });
-    await notifyAdmin({
-      type: 'feedback_reminder',
-      title: `Reminder: feedback still awaiting approval - ${cls.title}`,
-      body: `Reminder ${state.sent}. Completed by ${cls.teacher_name || 'the teacher'}.`,
-      link: `/admin/approvals/${cls.id}`,
-      refId: cls.id
-    });
+    // One reminder per class that is updated each time, so the bell is not buried in repeats
+    const title = `Reminder: feedback still awaiting approval - ${cls.title}`;
+    const body = `Reminder ${state.sent}. Completed by ${cls.teacher_name || 'the teacher'}.`;
+    const [open] = await pool.query(`SELECT id FROM notifications WHERE type = 'feedback_reminder' AND ref_id = ? AND status = 'open' ORDER BY id DESC`, [cls.id]);
+    if (open.length) {
+      await pool.query('UPDATE notifications SET title = ?, body = ?, created_at = NOW() WHERE id = ?', [title, body, open[0].id]);
+      if (open.length > 1) await pool.query(`UPDATE notifications SET status = 'done' WHERE id IN (${open.slice(1).map(() => '?').join(',')})`, open.slice(1).map((o) => o.id));
+    } else {
+      await notifyAdmin({ type: 'feedback_reminder', title, body, link: `/admin/approvals/${cls.id}`, refId: cls.id });
+    }
   }
 }
 

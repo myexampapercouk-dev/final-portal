@@ -59,6 +59,11 @@ export function AuthProvider({ children }) {
     return data.user;
   }
 
+  // After a parent changes their name or email the server hands back a fresh login token
+  function updateSession(token, user) {
+    saveSession(token, user);
+  }
+
   function logout() {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
@@ -68,7 +73,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loginRequest, verifyLoginOtp, registerParent, logout }}>
+    <AuthContext.Provider value={{ user, loginRequest, verifyLoginOtp, registerParent, updateSession, logout }}>
       {children}
     </AuthContext.Provider>
   );

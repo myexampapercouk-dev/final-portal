@@ -8,7 +8,7 @@ import { toUkInput, ukInputToServer } from '../../utils/ukTime';
 import { A, cardStyle, btn, labelStyle, inputStyle, badge, thStyle, tdStyle } from './theme';
 
 const CATEGORIES = ['7+', '8+', '9+', '10+', '11+', '13+'];
-const EMPTY_CLASS_FORM = { course_id: '', title: '', teacher_id: '', timing: '', end_timing: '', venue: '', price: '', total_questions: '', categories: [] };
+const EMPTY_CLASS_FORM = { course_id: '', title: '', teacher_id: '', timing: '', end_timing: '', venue: '', price: '', capacity: '', total_questions: '', categories: [] };
 
 // Courses with the classes inside them. Adding a course, adding a class and editing a
 // class all happen in popups; the age-group filter narrows the classes shown.
@@ -86,7 +86,7 @@ export default function CoursesAndClasses() {
     setBusy(true);
     try {
       const fd = new FormData();
-      ['course_id', 'title', 'teacher_id', 'timing', 'end_timing', 'venue', 'price', 'total_questions'].forEach((k) => fd.append(k, k === 'timing' || k === 'end_timing' ? ukInputToServer(classForm[k]) : classForm[k]));
+      ['course_id', 'title', 'teacher_id', 'timing', 'end_timing', 'venue', 'price', 'capacity', 'total_questions'].forEach((k) => fd.append(k, k === 'timing' || k === 'end_timing' ? ukInputToServer(classForm[k]) : classForm[k]));
       classForm.categories.forEach((cat) => fd.append('categories', cat));
       materialFiles.filter(Boolean).forEach((file) => fd.append('materials', file));
       fd.append('homework', homeworkFile);
@@ -106,24 +106,66 @@ export default function CoursesAndClasses() {
     setEditing({
       id: cl.id, title: cl.title, teacher_id: cl.teacher_name ? String(cl.teacher_id) : '', timing: toUkInput(cl.timing),
       end_timing: toUkInput(cl.end_timing), venue: cl.venue || '', price: cl.price === null || cl.price === undefined ? '' : String(cl.price),
-      categories: cl.categories || []
+      capacity: cl.capacity ? String(cl.capacity) : '', timing0: toUkInput(cl.timing), categories: cl.categories || []
     });
   }
 
   async function saveEdit(e) {
     e.preventDefault();
     setError('');
-    if (editing.end_timing && new Date(ukInputToServer(editing.end_timing).replace(' ', 'T') + 'Z') <= new Date(ukInputToServer(editing.timing).replace(' ', 'T') + 'Z')) { setError('The end time must be after the start time'); return; }
+    const startUtc = new Date(ukInputToServer(editing.timing).replace(' ', 'T') + 'Z');
+    if (!editing.end_timing) { setError('Enter an end time'); return; }
+    if (new Date(ukInputToServer(editing.end_timing).replace(' ', 'T') + 'Z') <= startUtc) { setError('The end time must be after the start time'); return; }
+    // The same past-date warning as when adding a class, when the start time was moved
+    if (editing.timing !== editing.timing0 && startUtc.getTime() < Date.now() && !window.confirm('This start time is in the past. Save the class anyway?')) return;
+    let price = editing.price;
+    if (price === '') {
+      if (!window.confirm('No price has been entered. Save this class as free (£0.00)?')) return;
+      price = '0';
+    }
     setBusy(true);
     try {
-      const { id, ...body } = editing;
-      await api.put(`/classes/${id}`, { ...body, timing: ukInputToServer(body.timing), end_timing: ukInputToServer(body.end_timing) });
+      const { id, timing0, ...body } = editing; // eslint-disable-line no-unused-vars
+      await api.put(`/classes/${id}`, { ...body, price, timing: ukInputToServer(body.timing), end_timing: ukInputToServer(body.end_timing) });
       closeModals();
       loadAll();
     } catch (err) {
       setError(err.response?.data?.error || 'Could not save the class');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function cancelClass(cl) {
+    const n = cl.registered_count || 0;
+    if (!window.confirm(`Cancel "${cl.title}"?\n\n${n ? `${n} booking${n === 1 ? '' : 's'} will be cancelled and the parents told.` : 'No one has booked it.'} The teacher is told too. This cannot be undone.`)) return;
+    try {
+      await api.post(`/classes/${cl.id}/cancel`);
+      closeModals();
+      loadAll();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Could not cancel the class');
+    }
+  }
+
+  async function renameCourse(c) {
+    const name = window.prompt('Course name', c.name);
+    if (!name || !name.trim() || name.trim() === c.name) return;
+    try {
+      await api.put(`/courses/${c.id}`, { name: name.trim(), description: c.description });
+      loadAll();
+    } catch (err) {
+      alert(err.response?.data?.error || 'Could not rename the course');
+    }
+  }
+
+  async function deleteCourse(c) {
+    if (!window.confirm(`Delete the course "${c.name}"? Only an empty course can be deleted.`)) return;
+    try {
+      await api.delete(`/courses/${c.id}`);
+      loadAll();
+    } catch (err) {
+      alert(err.response?.data?.error || 'Could not delete the course');
     }
   }
 
@@ -183,6 +225,8 @@ export default function CoursesAndClasses() {
                   {isOpen ? '▲ ' : '▼ '}{list.length} class{list.length === 1 ? '' : 'es'}
                 </span>
                 <button style={{ ...btn('secondary'), padding: '6px 12px', fontSize: 12.5 }} onClick={() => openAddClass(c.id)}>+ Add class</button>
+                <button style={{ ...btn('secondary'), padding: '6px 12px', fontSize: 12.5 }} onClick={() => renameCourse(c)}>Rename</button>
+                <button style={{ ...btn('danger'), padding: '6px 12px', fontSize: 12.5 }} onClick={() => deleteCourse(c)}>Delete</button>
               </div>
             </div>
 
@@ -259,6 +303,8 @@ export default function CoursesAndClasses() {
             <input required value={classForm.venue} onChange={(e) => setClassForm((f) => ({ ...f, venue: e.target.value }))} placeholder="e.g. Room 2, Main Campus" style={inputStyle} />
             <label style={labelStyle}>Price (£)</label>
             <input required type="number" min="0" step="0.01" value={classForm.price} onChange={(e) => setClassForm((f) => ({ ...f, price: e.target.value }))} style={inputStyle} />
+            <label style={labelStyle}>Number of places (leave empty for no limit)</label>
+            <input type="number" min="1" step="1" value={classForm.capacity} onChange={(e) => setClassForm((f) => ({ ...f, capacity: e.target.value }))} placeholder="e.g. 12" style={inputStyle} />
 
             <label style={labelStyle}>Category (multi-select)</label>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
@@ -306,11 +352,13 @@ export default function CoursesAndClasses() {
               <label style={labelStyle}>Start time (UK)</label>
               <input required type="datetime-local" value={editing.timing} onChange={(e) => setEditing((f) => ({ ...f, timing: e.target.value }))} style={inputStyle} />
               <label style={labelStyle}>End time (UK)</label>
-              <input type="datetime-local" value={editing.end_timing} onChange={(e) => setEditing((f) => ({ ...f, end_timing: e.target.value }))} style={inputStyle} />
+              <input required type="datetime-local" value={editing.end_timing} onChange={(e) => setEditing((f) => ({ ...f, end_timing: e.target.value }))} style={inputStyle} />
               <label style={labelStyle}>Venue</label>
               <input value={editing.venue} onChange={(e) => setEditing((f) => ({ ...f, venue: e.target.value }))} style={inputStyle} />
               <label style={labelStyle}>Price (£)</label>
               <input type="number" min="0" step="0.01" value={editing.price} onChange={(e) => setEditing((f) => ({ ...f, price: e.target.value }))} style={inputStyle} />
+              <label style={labelStyle}>Number of places (leave empty for no limit)</label>
+              <input type="number" min="1" step="1" value={editing.capacity} onChange={(e) => setEditing((f) => ({ ...f, capacity: e.target.value }))} placeholder="No limit" style={inputStyle} />
 
               <label style={labelStyle}>Category (multi-select)</label>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
@@ -337,7 +385,8 @@ export default function CoursesAndClasses() {
               {errorBox}
               <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
                 <button type="submit" disabled={busy} style={btn('gold')}>{busy ? 'Saving...' : 'Save changes'}</button>
-                <button type="button" onClick={closeModals} style={btn('secondary')}>Cancel</button>
+                <button type="button" onClick={closeModals} style={btn('secondary')}>Close</button>
+                {cl && cl.status === 'scheduled' && <button type="button" style={{ ...btn('danger'), marginLeft: 'auto' }} onClick={() => cancelClass(cl)}>Cancel class</button>}
               </div>
             </form>
           </AdminModal>

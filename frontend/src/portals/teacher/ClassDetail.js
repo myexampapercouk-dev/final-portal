@@ -44,9 +44,27 @@ export default function ClassDetail() {
   const [submitMsg, setSubmitMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [homework, setHomework] = useState([]);
+  const [savingTick, setSavingTick] = useState(false);
   const [showOthers, setShowOthers] = useState(false);
 
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [id]);
+  // Remarks being typed are kept on this device, and the browser warns before the page is closed
+  useEffect(() => {
+    try {
+      const d = JSON.parse(localStorage.getItem(`remark_draft_${id}`) || 'null');
+      if (d) { if (d.bulk) setBulkRemark(d.bulk); if (d.single) setFeedbackDraft(d.single); }
+    } catch (e) { /* no draft */ }
+  }, [id]);
+  useEffect(() => {
+    const has = !!bulkRemark.trim() || Object.values(feedbackDraft).some((v) => String(v || '').trim());
+    try {
+      if (has) localStorage.setItem(`remark_draft_${id}`, JSON.stringify({ bulk: bulkRemark, single: feedbackDraft }));
+      else localStorage.removeItem(`remark_draft_${id}`);
+    } catch (e) { /* storage unavailable */ }
+    const warn = (e) => { if (has) { e.preventDefault(); e.returnValue = ''; } };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [bulkRemark, feedbackDraft, id]);
   useEffect(() => { api.get(`/homework/class/${id}`).then(({ data }) => setHomework(data)).catch(() => setHomework([])); }, [id]);
 
   async function load() {
@@ -89,11 +107,29 @@ export default function ClassDetail() {
     }
   }
 
-  async function addChild(e) {
-    e.preventDefault();
+  // Ticks are saved the moment they are tapped, so leaving the page never loses the register
+  async function toggleChild(r) {
+    if (locked || savingTick) return;
+    const next = !attendanceDraft[r.child_id];
+    setAttendanceDraft((d) => ({ ...d, [r.child_id]: next }));
+    setSavingTick(true);
+    setRegisterMsg('');
+    try {
+      await api.post(`/registrations/class/${id}/attendance`, { attendance: [{ child_id: r.child_id, registration_id: r.registration_id, present: next }] });
+      await load();
+    } catch (err) {
+      setAttendanceDraft((d) => ({ ...d, [r.child_id]: !next }));
+      setRegisterMsg(err.response?.data?.error || 'That tick could not be saved. Check your connection and try again.');
+    } finally {
+      setSavingTick(false);
+    }
+  }
+
+  async function addChild(e, confirmed = false) {
+    if (e) e.preventDefault();
     setChildMsg('');
     try {
-      await api.post('/children/teacher', newChild);
+      await api.post('/children/teacher', { ...newChild, confirm_duplicate: confirmed });
       const eligible = (cls.categories || []).includes(newChild.category);
       setChildMsg(eligible
         ? 'Student added under Other students - tick them if they are here. Admin is told once they have attended.'
@@ -102,8 +138,12 @@ export default function ClassDetail() {
       setShowOthers(true);
       await load();
     } catch (err) {
+      if (err.response?.status === 409 && err.response.data?.duplicate) {
+        if (window.confirm(`${err.response.data.error}\n\nAdd another child with this name anyway?`)) return addChild(null, true);
+      }
       setChildMsg(err.response?.data?.error || 'Could not add student');
     }
+    return undefined;
   }
 
   async function saveEditedFeedback() {
@@ -192,6 +232,7 @@ export default function ClassDetail() {
   if (!cls) return <TeacherShell><div style={{ color: T.meta }}>Loading...</div></TeacherShell>;
 
   const notStarted = new Date(cls.timing).getTime() > Date.now();
+  const locked = !cls.mine || cls.feedback_status !== 'none'; // someone else's class, or already completed
   const presentStudents = registrations.filter((r) => attendanceDraft[r.child_id] && r.registration_id);
   const filteredRoster = registrations.filter((r) =>
     r.child_name.toLowerCase().includes(search.toLowerCase())
@@ -205,21 +246,27 @@ export default function ClassDetail() {
     return (
       <div
         key={r.child_id}
-        onClick={() => setAttendanceDraft((d) => ({ ...d, [r.child_id]: !d[r.child_id] }))}
-        style={{ ...styles.rosterCard, background: present ? T.greenWash : '#fff', borderColor: present ? T.green : T.line }}
+        onClick={() => toggleChild(r)}
+        style={{ ...styles.rosterCard, cursor: locked ? 'default' : 'pointer', background: present ? T.greenWash : '#fff', borderColor: present ? T.green : T.line }}
       >
         <span style={{ ...styles.checkbox, background: present ? T.green : '#fff', borderColor: present ? T.green : T.line }}>
           {present && '✓'}
         </span>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <strong style={{ color: T.navy }}>{r.child_name}</strong>
-          <div style={{ fontSize: 12, color: T.meta }}>{r.category}</div>
+          <div style={{ fontSize: 12, color: T.meta }}>{r.category}{r.parent_name ? ` · ${r.parent_name}` : ' · no parent linked'}</div>
+          {r.allergies && (
+            <div style={{ marginTop: 4, fontSize: 12, fontWeight: 700, color: T.red, background: T.redWash, borderRadius: 6, padding: '2px 7px', display: 'inline-block' }}>
+              {'⚠'} {r.allergies}
+            </div>
+          )}
         </div>
       </div>
     );
   };
   const presentCount = registrations.filter((r) => attendanceDraft[r.child_id]).length;
-  const absentCount = registrations.length - presentCount;
+  // Only children booked on this class can be absent
+  const absentCount = registrations.filter((r) => r.registration_id && !attendanceDraft[r.child_id]).length;
 
   const activeReg = presentStudents.find((r) => r.registration_id === activeStudent);
   const subjectsCompleted = (reg) =>
@@ -239,7 +286,7 @@ export default function ClassDetail() {
       <Link to="/teacher" style={styles.backLink}>&larr; Back to Assigned Classes</Link>
 
       <div style={{ display: 'flex', gap: 8, margin: '10px 0 20px', flexWrap: 'wrap' }}>
-        {TABS.map((t) => (
+        {TABS.filter((t) => cls.mine || t !== 'Feedback').map((t) => (
           <button
             key={t}
             onClick={() => { setTab(t); setReviewing(false); }}
@@ -258,7 +305,17 @@ export default function ClassDetail() {
       {tab === 'Register' && (
         <div style={{ paddingBottom: 30 }}>
           <h2 style={{ fontFamily: T.headlineFont, fontSize: 22, color: T.navy }}>{new Date(cls.timing).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} — {cls.course_name}</h2>
-          <p style={{ color: T.meta, marginTop: -4 }}>Tap every child who is in the room</p>
+          {!cls.mine && (
+            <div style={{ fontSize: 13, padding: '10px 14px', borderRadius: 8, background: T.goldSoft, color: '#7A5B00', margin: '4px 0 10px' }}>
+              This class is taught by {cls.teacher_name || 'another teacher'}. You can look at the register and materials, but only their teacher can change them.
+            </div>
+          )}
+          {cls.mine && cls.feedback_status !== 'none' && (
+            <div style={{ fontSize: 13, padding: '10px 14px', borderRadius: 8, background: T.goldSoft, color: '#7A5B00', margin: '4px 0 10px' }}>
+              This class has been completed, so the register can no longer be changed. Ask admin if something needs correcting.
+            </div>
+          )}
+          <p style={{ color: T.meta, marginTop: -4 }}>{locked ? 'Register' : 'Tap every child who is in the room - each tick is saved straight away'}</p>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', margin: '16px 0 14px' }}>
             <input
               placeholder="Search name..."
@@ -266,9 +323,11 @@ export default function ClassDetail() {
               onChange={(e) => setSearch(e.target.value)}
               style={{ ...styles.input, maxWidth: 420, flex: '1 1 220px' }}
             />
-            <button style={btn('secondary')} onClick={() => { setAddingChild((a) => !a); setChildMsg(''); }}>
-              {addingChild ? 'Close' : '+ Add child'}
-            </button>
+            {!locked && (
+              <button style={btn('secondary')} onClick={() => { setAddingChild((a) => !a); setChildMsg(''); }}>
+                {addingChild ? 'Close' : '+ Add child'}
+              </button>
+            )}
           </div>
           {addingChild && (
             <form onSubmit={addChild} style={{ ...styles.card, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -314,7 +373,7 @@ export default function ClassDetail() {
         </div>
       )}
 
-      {tab === 'Feedback' && !reviewing && (
+      {tab === 'Feedback' && !reviewing && !locked && (
         <div style={{ paddingBottom: 30 }}>
           <h2 style={{ fontFamily: T.headlineFont, fontSize: 24, color: T.navy }}>Feedback — {new Date(cls.timing).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</h2>
           <p style={{ color: T.meta, marginTop: -4 }}>
@@ -500,7 +559,7 @@ export default function ClassDetail() {
         </div>
       )}
 
-      {tab === 'Feedback' && reviewing && (
+      {tab === 'Feedback' && (reviewing || locked) && (
         <div style={{ paddingBottom: 30 }}>
           <button onClick={() => setReviewing(false)} style={styles.plainLink}>&larr; Back to feedback</button>
           <h2 style={{ fontFamily: T.headlineFont, fontSize: 24, color: T.navy, marginTop: 6 }}>Review Feedback</h2>

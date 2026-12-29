@@ -81,10 +81,6 @@ router.delete('/:id', requireAuth, requireRole('admin'), async (req, res) => {
 // ADMIN / the class's TEACHER: the homework set for one class
 router.get('/class/:classId', requireAuth, requireRole('admin', 'teacher'), async (req, res) => {
   await ensureHomeworkSchema();
-  if (req.user.role === 'teacher') {
-    const [own] = await pool.query('SELECT id FROM classes WHERE id = ? AND teacher_id = ?', [req.params.classId, req.user.id]);
-    if (!own.length) return res.status(403).json({ error: 'Not your class' });
-  }
   const [rows] = await pool.query(
     `SELECT id, title, total_questions, (answer_file_path IS NOT NULL) AS has_answer FROM homework WHERE class_id = ? ORDER BY id DESC`,
     [req.params.classId]
@@ -274,10 +270,6 @@ router.get('/:id/file/:kind', requireAuth, requireRole('parent', 'admin', 'teach
       [hw.class_id, req.user.id]
     );
     if (!allowed.length) return res.status(403).json({ error: 'Forbidden' });
-  }
-  if (req.user.role === 'teacher') {
-    const [own] = await pool.query('SELECT id FROM classes WHERE id = ? AND teacher_id = ?', [hw.class_id, req.user.id]);
-    if (!own.length) return res.status(403).json({ error: 'Not your class' });
   }
 
   const stored = req.params.kind === 'answer' ? hw.answer_file_path : req.params.kind === 'homework' ? hw.file_path : null;

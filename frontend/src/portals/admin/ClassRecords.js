@@ -152,7 +152,7 @@ export default function ClassRecords() {
                     <tr key={s.registration_id} style={{ background: i % 2 ? '#FBF9F3' : '#fff', borderBottom: `1px solid ${A.line}` }}>
                       <td style={tdStyle}><strong style={{ color: A.navy }}>{s.child_name}</strong></td>
                       <td style={tdStyle}>{s.category}</td>
-                      <td style={tdStyle}>{s.status}</td>
+                      <td style={tdStyle}>{s.status === 'attended' && s.present !== 1 ? 'missed' : s.status}</td>
                       <td style={tdStyle}>{s.present === 1 ? 'Present' : s.present === 0 ? 'Absent' : 'Not marked'}</td>
                     </tr>
                   ))}

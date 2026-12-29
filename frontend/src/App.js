@@ -12,6 +12,8 @@ import { ParentProvider } from './portals/parent/ParentContext';
 import ParentRegister from './portals/parent/ParentRegister';
 import TermsAndConditions from './TermsAndConditions';
 import ParentDashboard from './portals/parent/ParentDashboard';
+import Account from './portals/parent/Account';
+import TermsGate from './portals/parent/TermsGate';
 import UpcomingClasses from './portals/parent/UpcomingClasses';
 import RegisterForClasses from './portals/parent/RegisterForClasses';
 import OneOnOneClasses from './portals/parent/OneOnOneClasses';
@@ -57,7 +59,7 @@ function RightClickGuard() {
 function ParentPage({ children }) {
   return (
     <PrivateRoute role="parent">
-      <ParentProvider>{children}</ParentProvider>
+      <TermsGate><ParentProvider>{children}</ParentProvider></TermsGate>
     </PrivateRoute>
   );
 }
@@ -90,6 +92,7 @@ export default function App() {
           <Route path="/parent/mock-exams/:id" element={<ParentPage><MockExams /></ParentPage>} />
           <Route path="/parent/invoices" element={<ParentPage><ParentInvoices /></ParentPage>} />
           <Route path="/parent/homework" element={<ParentPage><Homework /></ParentPage>} />
+          <Route path="/parent/account" element={<ParentPage><Account /></ParentPage>} />
           <Route path="/parent/children" element={<ParentPage><MyChildren /></ParentPage>} />
           <Route path="/parent/view/:id/:kind" element={<PrivateRoute role="parent"><PdfViewer /></PrivateRoute>} />
 

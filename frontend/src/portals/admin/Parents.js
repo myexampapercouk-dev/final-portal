@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import api from '../../api/axios';
 import AdminShell from './AdminShell';
 import AdminModal from './AdminModal';
+import StudentDetailModal from './StudentDetailModal';
 import { A, cardStyle, badge, btn, labelStyle, inputStyle } from './theme';
 
 const CATEGORIES = ['7+', '8+', '9+', '10+', '11+', '13+'];
@@ -12,6 +13,7 @@ export default function Parents() {
   const [category, setCategory] = useState('');
   const [onlyWithChildren, setOnlyWithChildren] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [detail, setDetail] = useState(null); // child shown in full
   const [form, setForm] = useState({ name: '', email: '', phone: '' });
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -95,11 +97,13 @@ export default function Parents() {
           <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {p.children.length === 0 && <span style={{ fontSize: 13, color: A.meta }}>No children added</span>}
             {p.children.map((c) => (
-              <span key={c.id} style={badge(A.goldSoft, '#7A5B00')}>{c.name} ({c.category})</span>
+              <span key={c.id} onClick={() => setDetail(c.id)} title="Click for all details" style={{ ...badge(A.goldSoft, '#7A5B00'), cursor: 'pointer' }}>{c.allergies ? '⚠ ' : ''}{c.name} ({c.category})</span>
             ))}
           </div>
         </div>
       ))}
+
+      {detail && <StudentDetailModal childId={detail} onClose={() => setDetail(null)} />}
 
       {adding && (
         <AdminModal title="Add a parent" onClose={() => setAdding(false)} width={480}>

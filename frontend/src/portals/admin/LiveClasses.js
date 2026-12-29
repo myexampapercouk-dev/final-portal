@@ -57,16 +57,26 @@ export function LiveClassesPanel({ compact = false }) {
     setError('');
     setEditing({
       id: cl.id, title: cl.title, teacher_id: cl.teacher_name ? String(cl.teacher_id) : '', timing: toUkInput(cl.timing),
-      end_timing: toUkInput(cl.end_timing), venue: cl.venue || '', price: cl.price === null || cl.price === undefined ? '' : String(cl.price)
+      end_timing: toUkInput(cl.end_timing), venue: cl.venue || '', price: cl.price === null || cl.price === undefined ? '' : String(cl.price),
+      timing0: toUkInput(cl.timing)
     });
   }
   async function save(e) {
     e.preventDefault();
-    setBusy(true);
     setError('');
+    const startUtc = new Date(ukInputToServer(editing.timing).replace(' ', 'T') + 'Z');
+    if (!editing.end_timing) { setError('Enter an end time'); return; }
+    if (new Date(ukInputToServer(editing.end_timing).replace(' ', 'T') + 'Z') <= startUtc) { setError('The end time must be after the start time'); return; }
+    if (editing.timing !== editing.timing0 && startUtc.getTime() < Date.now() && !window.confirm('This start time is in the past. Save the class anyway?')) return;
+    let price = editing.price;
+    if (price === '') {
+      if (!window.confirm('No price has been entered. Save this class as free (£0.00)?')) return;
+      price = '0';
+    }
+    setBusy(true);
     try {
-      const { id, ...body } = editing;
-      await api.put(`/classes/${id}`, { ...body, timing: ukInputToServer(body.timing), end_timing: ukInputToServer(body.end_timing) });
+      const { id, timing0, ...body } = editing; // eslint-disable-line no-unused-vars
+      await api.put(`/classes/${id}`, { ...body, price, timing: ukInputToServer(body.timing), end_timing: ukInputToServer(body.end_timing) });
       setEditing(null);
       load();
     } catch (err) {
@@ -155,7 +165,7 @@ export function LiveClassesPanel({ compact = false }) {
             <label style={labelStyle}>Start time (UK)</label>
             <input required type="datetime-local" value={editing.timing} onChange={(e) => setEditing((f) => ({ ...f, timing: e.target.value }))} style={inputStyle} />
             <label style={labelStyle}>End time (UK)</label>
-            <input type="datetime-local" value={editing.end_timing} onChange={(e) => setEditing((f) => ({ ...f, end_timing: e.target.value }))} style={inputStyle} />
+            <input required type="datetime-local" value={editing.end_timing} onChange={(e) => setEditing((f) => ({ ...f, end_timing: e.target.value }))} style={inputStyle} />
             <label style={labelStyle}>Venue</label>
             <input value={editing.venue} onChange={(e) => setEditing((f) => ({ ...f, venue: e.target.value }))} style={inputStyle} />
             <label style={labelStyle}>Price (£)</label>

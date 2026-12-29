@@ -65,7 +65,7 @@ router.get('/parents', async (req, res) => {
     return res.json(found);
   }
   const [parents] = await pool.query(`SELECT id, name, email, phone FROM users WHERE role = 'parent'`);
-  const [children] = await pool.query('SELECT * FROM children');
+  const [children] = await pool.query('SELECT * FROM children WHERE removed_at IS NULL');
   res.json(parents.map((p) => ({ ...p, children: children.filter((c) => c.parent_id === p.id) })));
 });
 
@@ -95,6 +95,34 @@ async function resolveNewChildNotifications(childId) {
     [childId]
   );
 }
+
+// One child with every detail (allergies, date of birth, school, emergency contact ...)
+router.get('/students/:id', async (req, res) => {
+  const [rows] = await pool.query(
+    `SELECT ch.*, u.name AS parent_name, u.email AS parent_email, u.phone AS parent_phone, t.name AS added_by_teacher
+     FROM children ch LEFT JOIN users u ON u.id = ch.parent_id LEFT JOIN users t ON t.id = ch.added_by_teacher_id WHERE ch.id = ?`,
+    [req.params.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Student not found' });
+  res.json(rows[0]);
+});
+
+// Add a student directly (optionally under a parent)
+router.post('/students', async (req, res) => {
+  const name = String(req.body.name || '').trim();
+  const { category, dob, parent_id } = req.body;
+  if (!name || !category) return res.status(400).json({ error: 'Name and category are required' });
+  if (!['7+', '8+', '9+', '10+', '11+', '13+'].includes(category)) return res.status(400).json({ error: 'Invalid category' });
+  if (parent_id) {
+    const [p] = await pool.query(`SELECT id FROM users WHERE id = ? AND role = 'parent'`, [parent_id]);
+    if (!p.length) return res.status(404).json({ error: 'Parent not found' });
+  }
+  const [r] = await pool.query(
+    `INSERT INTO children (parent_id, name, dob, school, emergency_contact, target_exam, allergies, category) VALUES (?,?,?,?,?,?,?,?)`,
+    [parent_id || null, name, dob || null, req.body.school || null, req.body.emergency_contact || null, req.body.target_exam || null, req.body.allergies || null, category]
+  );
+  res.status(201).json({ id: r.insertId });
+});
 
 // Link a child to an existing parent
 router.put('/students/:id/parent', async (req, res) => {
@@ -147,16 +175,17 @@ router.post('/parents', async (req, res) => {
 // Create a brand-new parent account and link the child to it in one step
 router.post('/students/:id/create-parent', async (req, res) => {
   try {
-    const { name, email, phone, password } = req.body;
-    if (!name || !email || !password) {
-      return res.status(400).json({ error: 'name, email and password are required' });
+    const { name, email, phone } = req.body;
+    if (!name || !email) {
+      return res.status(400).json({ error: 'name and email are required' });
     }
     const [child] = await pool.query('SELECT id, name, category FROM children WHERE id = ?', [req.params.id]);
     if (!child.length) return res.status(404).json({ error: 'Student not found' });
     const [existing] = await pool.query('SELECT id FROM users WHERE email = ?', [email]);
     if (existing.length) return res.status(409).json({ error: 'Email already registered' });
 
-    const hash = await bcrypt.hash(password, 10);
+    // No password is typed or emailed: the parent chooses their own from the emailed link
+    const hash = await bcrypt.hash(require('crypto').randomBytes(32).toString('hex'), 10);
     const [created] = await pool.query(
       'INSERT INTO users (role, name, email, phone, password_hash) VALUES (?,?,?,?,?)',
       ['parent', name, email, phone || null, hash]
@@ -167,7 +196,7 @@ router.post('/students/:id/create-parent', async (req, res) => {
     // Welcome the new parent and tell them which child is on their account
     const [allChildren] = await pool.query('SELECT name, category FROM children WHERE parent_id = ? ORDER BY name', [created.insertId]);
     const setPasswordLink = await createPasswordLink(created.insertId, 7 * 24 * 60 * 60 * 1000);
-    await sendParentCreatedEmail(email, { parentName: name, childName: child[0].name, category: child[0].category, password, children: allChildren, setPasswordLink });
+    await sendParentCreatedEmail(email, { parentName: name, childName: child[0].name, category: child[0].category, children: allChildren, setPasswordLink });
     await notifyUser(created.insertId, {
       type: 'parent_child_linked',
       title: `${child[0].name} has been added to your account`,
@@ -188,6 +217,11 @@ router.get('/notifications', async (req, res) => {
     `SELECT * FROM notifications WHERE status = 'open'${adminOnlyClause()} ORDER BY created_at DESC LIMIT 50`
   );
   res.json(rows);
+});
+
+router.post('/notifications/done-all', async (req, res) => {
+  const [r] = await pool.query(`UPDATE notifications SET status = 'done' WHERE status = 'open'${adminOnlyClause()}`);
+  res.json({ success: true, cleared: r.affectedRows });
 });
 
 router.post('/notifications/:id/done', async (req, res) => {

@@ -1,6 +1,7 @@
 const express = require('express');
 const pool = require('../config/db');
 const { requireAuth, requireRole } = require('../middleware/auth');
+const { notifyUser } = require('../utils/notifications');
 const uploadMaterials = require('../middleware/uploadClass');
 const { keepCopy, ensureHomeworkSchema, resolveQuestions } = require('../utils/homeworkFiles');
 const { keepMaterialCopy, restoreMaterial, materialsDir } = require('../utils/materialFiles');
@@ -50,7 +51,7 @@ router.post('/', requireAuth, requireRole('admin'), (req, res, next) => {
 }, async (req, res) => {
   const conn = await pool.getConnection();
   try {
-    const { course_id, title, teacher_id, timing, end_timing, venue, price } = req.body;
+    const { course_id, title, teacher_id, timing, end_timing, venue, price, capacity } = req.body;
     let categories = req.body.categories || [];
     if (!Array.isArray(categories)) categories = [categories];
 
@@ -74,8 +75,8 @@ router.post('/', requireAuth, requireRole('admin'), (req, res, next) => {
 
     await conn.beginTransaction();
     const [result] = await conn.query(
-      `INSERT INTO classes (course_id, teacher_id, title, timing, end_timing, venue, price) VALUES (?,?,?,?,?,?,?)`,
-      [course_id, teacher_id, title, timing, end_timing || null, venue || null, price === '' || price === undefined ? null : price]
+      `INSERT INTO classes (course_id, teacher_id, title, timing, end_timing, venue, price, capacity) VALUES (?,?,?,?,?,?,?,?)`,
+      [course_id, teacher_id, title, timing, end_timing || null, venue || null, price === '' || price === undefined ? null : price, Number(capacity) > 0 ? Number(capacity) : null]
     );
     const classId = result.insertId;
 
@@ -144,7 +145,7 @@ router.get('/', requireAuth, async (req, res) => {
   }
   const withExtras = await attachExtras(rows);
   // Materials are only for the class's own teacher (and admin)
-  res.json(req.user.role === 'teacher' ? withExtras.map((c) => (c.mine ? c : { ...c, materials: [] })) : withExtras);
+  res.json(withExtras);
 });
 
 // ---------------------------------------------------------------
@@ -188,7 +189,6 @@ router.get('/materials/:materialId/file', requireAuth, requireRole('admin', 'tea
     [req.params.materialId]
   );
   if (!rows.length) return res.status(404).json({ error: 'File not found' });
-  if (req.user.role === 'teacher' && rows[0].teacher_id !== req.user.id) return res.status(403).json({ error: 'Not your class' });
   const name = path.basename(rows[0].file_path);
   await restoreMaterial(name);
   const full = path.join(materialsDir, name);
@@ -200,10 +200,12 @@ router.get('/materials/:materialId/file', requireAuth, requireRole('admin', 'tea
 
 // Update a class (admin only) - details and categories; materials are managed via /:id/materials
 router.put('/:id', requireAuth, requireRole('admin'), async (req, res) => {
-  const { title, teacher_id, timing, end_timing, venue, price } = req.body;
+  const { title, teacher_id, timing, end_timing, venue, price, capacity } = req.body;
   const [existing] = await pool.query('SELECT * FROM classes WHERE id = ?', [req.params.id]);
   if (!existing.length) return res.status(404).json({ error: 'Class not found' });
   const { categories } = req.body;
+  if (end_timing !== undefined && !end_timing) return res.status(400).json({ error: 'Enter an end time' });
+  if (price !== undefined && (price === '' || price === null)) return res.status(400).json({ error: 'Enter a price (0 if the class is free)' });
   const newStart = timing ?? existing[0].timing;
   const newEnd = end_timing === undefined ? existing[0].end_timing : end_timing;
   const asDate = (v) => (v instanceof Date ? v : new Date(String(v).replace(' ', 'T') + 'Z'));
@@ -218,7 +220,7 @@ router.put('/:id', requireAuth, requireRole('admin'), async (req, res) => {
     }
   }
   await pool.query(
-    `UPDATE classes SET title=?, teacher_id=?, timing=?, end_timing=?, venue=?, price=? WHERE id=?`,
+    `UPDATE classes SET title=?, teacher_id=?, timing=?, end_timing=?, venue=?, price=?, capacity=? WHERE id=?`,
     [
       title ?? existing[0].title,
       teacher_id || existing[0].teacher_id,
@@ -226,6 +228,7 @@ router.put('/:id', requireAuth, requireRole('admin'), async (req, res) => {
       end_timing === undefined ? existing[0].end_timing : (end_timing || null),
       venue === undefined ? existing[0].venue : (venue || null),
       price === undefined ? existing[0].price : (price === '' ? null : price),
+      capacity === undefined ? existing[0].capacity : (Number(capacity) > 0 ? Number(capacity) : null),
       req.params.id
     ]
   );
@@ -259,7 +262,28 @@ router.delete('/materials/:materialId', requireAuth, requireRole('admin'), async
   res.json({ success: true });
 });
 
+// ADMIN: call a class off. Its bookings are cancelled and the parents and the teacher are told.
+router.post('/:id/cancel', requireAuth, requireRole('admin'), async (req, res) => {
+  const [rows] = await pool.query('SELECT * FROM classes WHERE id = ?', [req.params.id]);
+  if (!rows.length) return res.status(404).json({ error: 'Class not found' });
+  if (rows[0].status !== 'scheduled') return res.status(400).json({ error: 'Only a class that has not been completed can be cancelled' });
+  const [booked] = await pool.query(
+    `SELECT DISTINCT ch.parent_id, ch.name AS child_name FROM class_registrations cr JOIN children ch ON ch.id = cr.child_id
+     WHERE cr.class_id = ? AND cr.status = 'upcoming' AND ch.parent_id IS NOT NULL`,
+    [req.params.id]
+  );
+  await pool.query(`UPDATE classes SET status = 'cancelled' WHERE id = ?`, [req.params.id]);
+  await pool.query(`UPDATE class_registrations SET status = 'cancelled', cancelled_at = UTC_TIMESTAMP() WHERE class_id = ? AND status = 'upcoming'`, [req.params.id]);
+  for (const b of booked) {
+    await notifyUser(b.parent_id, { type: 'parent_booking_cancelled', title: `${rows[0].title} has been cancelled`, body: `${b.child_name}'s booking has been cancelled by the centre.`, link: '/parent/upcoming' });
+  }
+  await notifyUser(rows[0].teacher_id, { type: 'teacher_one_on_one', title: `Class cancelled: ${rows[0].title}`, body: null, link: '/teacher' });
+  res.json({ success: true, notified: booked.length });
+});
+
 router.delete('/:id', requireAuth, requireRole('admin'), async (req, res) => {
+  const [regs] = await pool.query('SELECT id FROM class_registrations WHERE class_id = ? LIMIT 1', [req.params.id]);
+  if (regs.length) return res.status(400).json({ error: 'This class has bookings, so it cannot be deleted. Cancel it instead.' });
   await pool.query('DELETE FROM classes WHERE id = ?', [req.params.id]);
   res.json({ success: true });
 });

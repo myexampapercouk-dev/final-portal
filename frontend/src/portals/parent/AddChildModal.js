@@ -8,21 +8,30 @@ const yearsAgo = (n) => { const d = new Date(); d.setFullYear(d.getFullYear() - 
 
 export default function AddChildModal({ onClose, onAdded }) {
   const [form, setForm] = useState({
-    name: '', dob: '', target_exam: '', allergies: '', category: CATEGORIES[0]
+    name: '', dob: '', school: '', emergency_contact: '', target_exam: '', allergies: '', category: CATEGORIES[0]
   });
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
   function update(field, value) { setForm((f) => ({ ...f, [field]: value })); }
 
-  async function handleSubmit(e) {
-    e.preventDefault();
+  async function handleSubmit(e, confirmed = false) {
+    if (e) e.preventDefault();
     setError('');
+    setBusy(true);
     try {
-      const { data } = await api.post('/children', form);
+      const { data } = await api.post('/children', { ...form, confirm_category: confirmed });
       onAdded(data);
     } catch (err) {
-      setError(err.response?.data?.error || 'Could not add child');
+      // The category does not look right for this age: ask before saving
+      if (err.response?.status === 409 && err.response.data?.needs_confirm) {
+        if (window.confirm(`${err.response.data.error}\n\nSave it anyway?`)) return handleSubmit(null, true);
+      } else {
+        setError(err.response?.data?.error || 'Could not add child');
+      }
+      setBusy(false);
     }
+    return undefined;
   }
 
   return (
@@ -34,10 +43,14 @@ export default function AddChildModal({ onClose, onAdded }) {
           <input required value={form.name} onChange={(e) => update('name', e.target.value)} style={inputStyle} />
           <label style={{ ...labelStyle, marginTop: 12 }}>Date of Birth</label>
           <input required type="date" min={yearsAgo(19)} max={yearsAgo(3)} value={form.dob} onChange={(e) => update('dob', e.target.value)} style={inputStyle} />
+          <label style={{ ...labelStyle, marginTop: 12 }}>School</label>
+          <input required value={form.school} onChange={(e) => update('school', e.target.value)} placeholder="Current school" style={inputStyle} />
+          <label style={{ ...labelStyle, marginTop: 12 }}>Emergency contact</label>
+          <input required value={form.emergency_contact} onChange={(e) => update('emergency_contact', e.target.value)} placeholder="Name and phone number" style={inputStyle} />
           <label style={{ ...labelStyle, marginTop: 12 }}>Target Exam (optional)</label>
           <input value={form.target_exam} onChange={(e) => update('target_exam', e.target.value)} style={inputStyle} />
-          <label style={{ ...labelStyle, marginTop: 12 }}>Allergies (optional)</label>
-          <input value={form.allergies} onChange={(e) => update('allergies', e.target.value)} style={inputStyle} />
+          <label style={{ ...labelStyle, marginTop: 12 }}>Allergies and medical notes (optional)</label>
+          <input value={form.allergies} onChange={(e) => update('allergies', e.target.value)} placeholder="Teachers see this on the register" style={inputStyle} />
           <label style={{ ...labelStyle, marginTop: 12 }}>Category</label>
           <select value={form.category} onChange={(e) => update('category', e.target.value)} style={inputStyle}>
             {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -48,7 +61,7 @@ export default function AddChildModal({ onClose, onAdded }) {
           {error && <div style={{ color: P.red, fontSize: 12.5, background: P.redWash, padding: '8px 12px', borderRadius: 8, marginTop: 8 }}>{error}</div>}
           <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
             <button type="button" onClick={onClose} style={btn('secondary')}>Cancel</button>
-            <button type="submit" style={btn('gold')}>Save</button>
+            <button type="submit" disabled={busy} style={btn('gold')}>{busy ? 'Saving...' : 'Save'}</button>
           </div>
         </form>
       </div>

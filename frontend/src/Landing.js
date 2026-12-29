@@ -353,9 +353,8 @@ export default function Landing() {
               <p style={{ fontSize: 13, color: C.onSurfaceVariant, maxWidth: 340, lineHeight: 1.6, marginBottom: 14 }}>
                 The dedicated institutional portal infrastructure for independent prep and grammar school entrance examinations. Strictly informational role-based access for Parents, Teachers, and School Administrators.
               </p>
-              <FooterContact icon="location_on" text="Kensington High Street, London W8 5SF" />
-              <FooterContact icon="mail" text="portals@myexampapers.co.uk" />
-              <FooterContact icon="call" text="+44 (0)20 7946 0832" />
+              <FooterContact icon="location_on" text="Synthesis Learning Ltd, 128 Malvern Gardens, Harrow, HA3 9PG" />
+              <FooterContact icon="mail" text="info@myexampapers.co.uk" />
             </div>
             <FooterCol title="Parent Portal" items={['Self-Serve Registration', 'Child Profile Setup', 'Upcoming & Attended Tabs', '1:1 Classes & Mocks', 'Cash Invoice Notices']} />
             <FooterCol title="Teacher Portal" items={['Admin-Assigned Classes', 'Live Student Rosters', 'Attendance & Feedback', 'Curriculum Worksheets', '1:1 Pupil Scheduling']} />
