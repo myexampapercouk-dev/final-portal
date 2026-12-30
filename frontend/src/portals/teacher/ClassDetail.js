@@ -232,7 +232,7 @@ export default function ClassDetail() {
   if (!cls) return <TeacherShell><div style={{ color: T.meta }}>Loading...</div></TeacherShell>;
 
   const notStarted = new Date(cls.timing).getTime() > Date.now();
-  const locked = !cls.mine || cls.feedback_status !== 'none'; // someone else's class, or already completed
+  const locked = !cls.mine || cls.feedback_status === 'approved'; // someone else's class, or admin has approved it
   const presentStudents = registrations.filter((r) => attendanceDraft[r.child_id] && r.registration_id);
   const filteredRoster = registrations.filter((r) =>
     r.child_name.toLowerCase().includes(search.toLowerCase())
@@ -310,9 +310,14 @@ export default function ClassDetail() {
               This class is taught by {cls.teacher_name || 'another teacher'}. You can look at the register and materials, but only their teacher can change them.
             </div>
           )}
-          {cls.mine && cls.feedback_status !== 'none' && (
+          {cls.mine && cls.feedback_status === 'pending' && (
             <div style={{ fontSize: 13, padding: '10px 14px', borderRadius: 8, background: T.goldSoft, color: '#7A5B00', margin: '4px 0 10px' }}>
-              This class has been completed, so the register can no longer be changed. Ask admin if something needs correcting.
+              This class is completed and waiting for admin approval. You can still change the register and remarks until admin approves it.
+            </div>
+          )}
+          {cls.mine && cls.feedback_status === 'approved' && (
+            <div style={{ fontSize: 13, padding: '10px 14px', borderRadius: 8, background: T.greenWash, color: T.green, margin: '4px 0 10px' }}>
+              Admin has approved this class, so the register can no longer be changed. Ask admin if something needs correcting.
             </div>
           )}
           <p style={{ color: T.meta, marginTop: -4 }}>{locked ? 'Register' : 'Tap every child who is in the room - each tick is saved straight away'}</p>
@@ -361,7 +366,7 @@ export default function ClassDetail() {
             <span style={{ fontSize: 13.5 }}>
               <strong style={{ color: T.green }}>{presentCount} present</strong> · {absentCount} absent
             </span>
-            <button style={btn('gold')} disabled={savingRegister || cls.feedback_status !== 'none'} onClick={saveAttendance}>
+            <button style={btn('gold')} disabled={savingRegister || locked} onClick={saveAttendance}>
               {savingRegister ? 'Saving...' : <>Next {'→'}</>}
             </button>
           </div>
@@ -504,7 +509,7 @@ export default function ClassDetail() {
                           ) : (
                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
                               <span style={{ fontSize: 13, color: '#334155' }}>{f.content}</span>
-                              {cls.feedback_status === 'none' && (
+                              {cls.feedback_status !== 'approved' && (
                                 <button style={{ ...btn('secondary'), padding: '4px 10px', fontSize: 12, flexShrink: 0 }} onClick={() => setEditingFb({ id: f.id, content: f.content })}>Edit</button>
                               )}
                             </div>
@@ -564,9 +569,9 @@ export default function ClassDetail() {
           <button onClick={() => setReviewing(false)} style={styles.plainLink}>&larr; Back to feedback</button>
           <h2 style={{ fontFamily: T.headlineFont, fontSize: 24, color: T.navy, marginTop: 6 }}>Review Feedback</h2>
           <p style={{ color: T.meta, marginTop: -4 }}>Check each student's remarks, then complete the class. Admin approves the feedback before parents see it.</p>
-          {cls.feedback_status !== 'none' && cls.feedback_status !== 'approved' && (
+          {cls.feedback_status === 'pending' && (
             <div style={{ fontSize: 13, padding: '10px 14px', borderRadius: 8, background: T.goldSoft, color: '#7A5B00', marginBottom: 10 }}>
-              This class has been completed and is awaiting admin approval. Remarks can no longer be changed here - ask admin if something needs correcting.
+              This class is awaiting admin approval. You can still edit remarks until it is approved.
             </div>
           )}
           {cls.feedback_status === 'approved' && (
@@ -583,7 +588,7 @@ export default function ClassDetail() {
                     <strong style={{ color: T.navy }}>{r.child_name}</strong>
                     <div style={{ fontSize: 12, color: T.meta }}>{r.category}</div>
                   </div>
-                  {cls.feedback_status === 'none' && <button style={btn('secondary')} onClick={() => openEditor(r.registration_id)}>Edit</button>}
+                  {cls.feedback_status !== 'approved' && <button style={btn('secondary')} onClick={() => openEditor(r.registration_id)}>Edit</button>}
                 </div>
                 {feedbackList.filter((f) => f.registration_id === r.registration_id).length === 0 ? (
                   <p style={{ color: T.red, fontSize: 13, marginTop: 10 }}>No remarks yet</p>
@@ -619,9 +624,9 @@ export default function ClassDetail() {
 
           <div style={styles.footerBar}>
             <button style={btn('secondary')} onClick={() => setReviewing(false)}>Back to edit</button>
-            {cls.feedback_status === 'none' && (
+            {cls.feedback_status !== 'approved' && (
               <button style={{ ...btn('gold'), ...(notStarted ? { opacity: 0.5, cursor: 'not-allowed' } : {}) }} disabled={submitting || notStarted} onClick={submitAndNotify}>
-                {submitting ? 'Completing...' : 'Complete class'}
+                {submitting ? 'Completing...' : cls.feedback_status === 'pending' ? 'Re-submit for approval' : 'Complete class'}
               </button>
             )}
           </div>
